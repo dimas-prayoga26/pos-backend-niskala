@@ -100,6 +100,21 @@ describe("regressions", () => {
     await dropTestDatabase(DATABASE);
   });
 
+  it("shows a browser the status page at /, and other callers the JSON greeting", async () => {
+    const page = await fetch(`${server.baseUrl}/`, {
+      headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+    });
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type"), /text\/html/);
+    assert.equal(page.headers.get("cache-control"), "no-store");
+    const html = await page.text();
+    assert.match(html, /Terhubung/);
+    assert.match(html, /<svg /);
+
+    const api = await request("GET", "/");
+    assert.deepEqual([api.status, api.body], [200, { message: "Hello from POS Server!" }]);
+  });
+
   it("seeds the COGS sheet once, adding only what is missing", async () => {
     const [runs] = await db.query("SELECT name FROM seed_runs ORDER BY name");
     assert.deepEqual(runs.map((run) => run.name), [
@@ -706,11 +721,12 @@ describe("regressions", () => {
     assert.equal(polling.status, 410);
   });
 
-  it("gives any website the best-selling drinks, without login, crew meals left out", async () => {
+  it("gives any website the best-selling menus of a section, without login, crew meals left out", async () => {
     const [drinkRows] = await db.query(
       `SELECT mi.id, mi.name FROM menu_items mi
        JOIN categories c ON c.id = mi.category_id
        WHERE mi.is_available = TRUE AND c.is_active = TRUE AND c.name LIKE '%Coffee%'
+         AND c.name NOT LIKE '%Non%' AND c.name NOT LIKE '%Hot%'
        ORDER BY mi.id`
     );
     const drinks = [...new Map(drinkRows.map((row) => [row.name, row])).values()].slice(0, 3);
@@ -738,21 +754,32 @@ describe("regressions", () => {
     ];
 
     try {
-      const response = await fetch(`${server.baseUrl}/api/public/best-drinks?limit=2`, {
+      const response = await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=2`, {
         headers: { Origin: "https://coffeeniskala.com" },
       });
       const body = await response.json();
 
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("access-control-allow-origin"), "*");
+      assert.equal(body.data.slug, "coffee");
       assert.deepEqual(
-        body.data.map((drink) => [drink.rank, drink.name]),
+        body.data.menus.map((drink) => [drink.rank, drink.name]),
         [[1, first.name], [2, second.name]]
       );
-      assert.deepEqual(Object.keys(body.data[0]).sort(), ["category", "id", "imageUrl", "name", "price", "rank"]);
+      assert.deepEqual(Object.keys(body.data.menus[0]).sort(), ["category", "hot", "id", "imageUrl", "name", "price", "rank"]);
 
-      const bad = await fetch(`${server.baseUrl}/api/public/best-drinks?limit=0`);
-      assert.equal(bad.status, 400);
+      // Always every sale since the start: days is not a filter.
+      const withDays = await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=2&days=1`);
+      assert.deepEqual(await withDays.json(), body);
+
+      assert.equal((await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=0`)).status, 400);
+      assert.equal((await fetch(`${server.baseUrl}/api/public/menus/teh`)).status, 404);
+      // Retired: the drinks list and all sections at once.
+      for (const path of ["/api/public/best-drinks", "/api/public/menus"]) {
+        const retired = await fetch(`${server.baseUrl}${path}`);
+        assert.equal(retired.status, 404, path);
+        assert.equal((await retired.json()).message, "Endpoint tidak ditemukan.");
+      }
     } finally {
       await db.query("DELETE FROM orders WHERE id IN (?)", [orderIds]);
     }

@@ -1,0 +1,632 @@
+{
+  "info": {
+    "_postman_id": "0a103b81-28ae-4565-97a7-b7001b3b381e",
+    "name": "Coffee Niskala · API Menu Website",
+    "description": "API baca-saja untuk website **coffeeniskala.com**. Isinya 5 menu terlaris per kategori website, diambil langsung dari data penjualan POS.\n\n## Base URL\n\n| Lingkungan | URL |\n|---|---|\n| Production | `https://api-pos.coffeeniskala.com` |\n| Lokal (developer) | `http://localhost:8080` |\n\nSemua request memakai variabel `{{baseUrl}}`. Pilih environment *Coffee Niskala · Production* atau *Coffee Niskala · Lokal* di kanan atas Postman.\n\n## Aturan umum\n\n| Hal | Keterangan |\n|---|---|\n| Login | Tidak perlu. |\n| API key | Hanya jika server memasang `PUBLIC_API_KEY`: kirim header `X-API-Key`. Saat ini tidak dipasang. |\n| CORS | Boleh dipanggil dari domain mana saja (`Access-Control-Allow-Origin: *`), hanya method `GET`. |\n| Batas request | 120 request per menit per IP. Lebih dari itu dibalas **429** dengan header `Retry-After` (detik). |\n| Cache | `Cache-Control: public, max-age=300`. Perubahan penjualan bisa terlambat tampil sampai ±6 menit. |\n| Mata uang | `price` dalam Rupiah, angka bulat, sudah dipotong diskon menu. |\n\n## Kategori\n\n| `kategori` | Nama | Diambil dari kategori POS |\n|---|---|---|\n| `coffee` | Coffee | Black Coffee, White Coffee |\n| `non-coffee` | Non Coffee | Non-Coffee, Matcha Series, Tea Based |\n| `main-course` | Main Course | Nasi Goreng, Rice Bowl |\n| `snack-bakery` | Snack & Bakery | Snack, Roti |\n| `ready-to-drink` | Ready to Drink | Minuman Botol, Minuman Kaleng |\n\n## Cara menentukan urutan\n\n1. Diurutkan dari jumlah terjual terbanyak, dihitung dari semua penjualan sejak aplikasi POS mulai dipakai.\n2. Menu Ice dan Hot dengan nama yang sama dihitung sebagai satu menu. `hot: true` berarti menu itu juga tersedia versi Hot.\n3. Pesanan Crew (makan karyawan) dan hadiah loyalty tidak dihitung.\n4. Jika menu yang pernah terjual kurang dari `limit`, sisanya diisi menu lain di kategori itu.\n5. Hanya menu yang masih dijual. Catering, Add Ons, dan paket promo tidak ikut.\n\n## Field menu\n\n| Field | Tipe | Keterangan |\n|---|---|---|\n| `rank` | number | Peringkat, mulai dari 1. |\n| `id` | number | ID menu di POS. |\n| `name` | string | Nama menu. |\n| `category` | string | Nama kategori menu di POS. |\n| `price` | number | Harga jual dalam Rupiah, sudah dipotong diskon. |\n| `imageUrl` | string \\| null | URL lengkap foto menu, `null` jika belum ada foto. |\n| `hot` | boolean | `true` jika menu juga tersedia versi Hot. |\n\nJumlah terjual dan HPP tidak pernah dikirim.\n\n## Error\n\nFormat error: `{ \"status\": 404, \"message\": \"...\", \"errorStack\": \"\" }`. Khusus 429: `{ \"success\": false, \"message\": \"...\" }`.\n\n| Kode | Kapan |\n|---|---|\n| 400 | `limit` bukan angka 1–20. |\n| 401 | API key salah (hanya jika `PUBLIC_API_KEY` dipasang). |\n| 404 | Kategori tidak ada, atau alamat endpoint salah. |\n| 429 | Lebih dari 120 request per menit dari IP yang sama. |",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Top menu per kategori",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 200\", () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "const query = pm.request.url.query.toObject(true);",
+              "const limit = Number(query.limit) || 5;",
+              "",
+              "pm.test(\"Format respons sesuai dokumentasi\", () => {",
+              "  pm.expect(body.success).to.equal(true);",
+              "  pm.expect(body.data).to.have.all.keys(\"slug\", \"name\", \"menus\");",
+              "  pm.expect(body.data.menus).to.be.an(\"array\");",
+              "});",
+              "",
+              "pm.test(`Paling banyak ${limit} menu, urut dari rank 1`, () => {",
+              "  pm.expect(body.data.menus.length).to.be.at.most(limit);",
+              "  body.data.menus.forEach((menu, index) => {",
+              "    pm.expect(menu.rank).to.equal(index + 1);",
+              "  });",
+              "});",
+              "",
+              "pm.test(\"Setiap menu hanya berisi field publik\", () => {",
+              "  body.data.menus.forEach((menu) => {",
+              "    pm.expect(menu).to.have.all.keys(\"rank\", \"id\", \"name\", \"category\", \"price\", \"imageUrl\", \"hot\");",
+              "    pm.expect(menu.price).to.be.a(\"number\");",
+              "    pm.expect(menu.hot).to.be.a(\"boolean\");",
+              "  });",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "X-API-Key",
+            "value": "{{apiKey}}",
+            "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/public/menus/:kategori",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "public",
+            "menus",
+            ":kategori"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "5",
+              "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+              "disabled": true
+            }
+          ],
+          "variable": [
+            {
+              "key": "kategori",
+              "value": "coffee",
+              "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+            }
+          ]
+        },
+        "description": "Mengambil menu terlaris dari **satu kategori** website.\n\n### Cara pakai\n- Ganti nilai **`kategori`** di tab *Params → Path Variables*.\n- Nyalakan `limit` di *Query Params* jika butuh lebih atau kurang dari 5 menu.\n- Contoh respons untuk setiap kategori dan setiap error ada di dropdown **Examples** (kanan atas).\n\n### Respons berhasil (200)\n\n```json\n{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"coffee\",\n    \"name\": \"Coffee\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 71,\n        \"name\": \"Butterscotch Latte\",\n        \"category\": \"White Coffee\",\n        \"price\": 20000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/....jpg\",\n        \"hot\": true\n      }\n    ]\n  }\n}\n```\n\n`data.menus` bisa berisi kurang dari `limit` jika menu di kategori itu memang sedikit.\n\n### Contoh di website (JavaScript)\n\n```js\nconst res = await fetch(\"https://api-pos.coffeeniskala.com/api/public/menus/coffee\");\nif (!res.ok) throw new Error(`Gagal memuat menu: ${res.status}`);\nconst { data } = await res.json();\n\ndata.menus.forEach((menu) => {\n  console.log(menu.rank, menu.name, menu.price, menu.imageUrl);\n});\n```\n\nTab **Tests** sudah berisi pengecekan otomatis: status 200, format respons, jumlah menu, dan field yang keluar."
+      },
+      "response": [
+        {
+          "name": "200 · coffee",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "coffee",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"coffee\",\n    \"name\": \"Coffee\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 71,\n        \"name\": \"Butterscotch Latte\",\n        \"category\": \"White Coffee\",\n        \"price\": 20000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/butterscotch-latte-8b56d1f3e1b71544.jpg\",\n        \"hot\": true\n      },\n      {\n        \"rank\": 2,\n        \"id\": 62,\n        \"name\": \"Americano\",\n        \"category\": \"Black Coffee\",\n        \"price\": 15000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/americano-21dbf8316668ddba.jpg\",\n        \"hot\": true\n      },\n      {\n        \"rank\": 3,\n        \"id\": 75,\n        \"name\": \"Aren Latte\",\n        \"category\": \"White Coffee\",\n        \"price\": 20000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/aren-latte-3ddbd5c4063e4e6d.jpg\",\n        \"hot\": true\n      },\n      {\n        \"rank\": 4,\n        \"id\": 111,\n        \"name\": \"Montblanc\",\n        \"category\": \"Black Coffee\",\n        \"price\": 23000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/montblanc-42ac7279f90d9216.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 5,\n        \"id\": 70,\n        \"name\": \"Cafe Latte\",\n        \"category\": \"White Coffee\",\n        \"price\": 18000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/cafe-latte-991e99ea4d478d17.jpg\",\n        \"hot\": true\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 · non-coffee",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "non-coffee",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"non-coffee\",\n    \"name\": \"Non Coffee\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 56,\n        \"name\": \"Matcha Latte\",\n        \"category\": \"Matcha Series\",\n        \"price\": 18000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/matcha-latte-58e42a1ae511ddec.jpg\",\n        \"hot\": true\n      },\n      {\n        \"rank\": 2,\n        \"id\": 12,\n        \"name\": \"Chocolate\",\n        \"category\": \"Non-Coffee\",\n        \"price\": 18000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/chocolate-c2e63628fde0396d.jpg\",\n        \"hot\": true\n      },\n      {\n        \"rank\": 3,\n        \"id\": 84,\n        \"name\": \"Lychee Tea\",\n        \"category\": \"Tea Based\",\n        \"price\": 13000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/lychee-tea-d281f21d170f3fe6.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 4,\n        \"id\": 85,\n        \"name\": \"Jeruk Nipis Songkit\",\n        \"category\": \"Tea Based\",\n        \"price\": 13000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/jeruk-nipis-songkit-f8297f90f9194c41.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 5,\n        \"id\": 16,\n        \"name\": \"Thai Tea\",\n        \"category\": \"Tea Based\",\n        \"price\": 15000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/thai-tea-5fcc38a571bd2f5d.jpg\",\n        \"hot\": true\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 · main-course",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "main-course",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"main-course\",\n    \"name\": \"Main Course\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 19,\n        \"name\": \"Chicken Teriyaki Rice Bowl\",\n        \"category\": \"Rice Bowl\",\n        \"price\": 23000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385830636-chicken-teriyaki-rice-bowl.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 2,\n        \"id\": 18,\n        \"name\": \"Chicken Katsu Rice Bowl\",\n        \"category\": \"Rice Bowl\",\n        \"price\": 22000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385817285-chicken-katsu-rice-bowl.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 3,\n        \"id\": 174,\n        \"name\": \"Ayam Geprek Rice Bowl\",\n        \"category\": \"Rice Bowl\",\n        \"price\": 22000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794909678527-ayam-geprek-rice-bowl-1.png\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 4,\n        \"id\": 22,\n        \"name\": \"Indomie Goreng Telur\",\n        \"category\": \"Rice Bowl\",\n        \"price\": 15000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385879272-indomie-goreng-telur.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 5,\n        \"id\": 110,\n        \"name\": \"Nasi Goreng Katsu\",\n        \"category\": \"Nasi Goreng\",\n        \"price\": 25000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385666520-nasi-goreng-katsu.png\",\n        \"hot\": false\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 · snack-bakery",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "snack-bakery",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"snack-bakery\",\n    \"name\": \"Snack & Bakery\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 26,\n        \"name\": \"Cireng\",\n        \"category\": \"Snack\",\n        \"price\": 15000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385614045-cireng.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 2,\n        \"id\": 27,\n        \"name\": \"Pisang Nugget Keju Coklat\",\n        \"category\": \"Snack\",\n        \"price\": 18000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385624984-pisang-nugget-keju-coklat.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 3,\n        \"id\": 25,\n        \"name\": \"Mix Platter\",\n        \"category\": \"Snack\",\n        \"price\": 22000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385603288-mix-platter.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 4,\n        \"id\": 24,\n        \"name\": \"Kentang Goreng\",\n        \"category\": \"Snack\",\n        \"price\": 12000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794385594980-french-fries.jpg\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 5,\n        \"id\": 169,\n        \"name\": \"Roti Kukus Pandan Coklat\",\n        \"category\": \"Roti\",\n        \"price\": 10000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794387203621-roti-kukus-pandan-coklat.jpeg\",\n        \"hot\": false\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 · ready-to-drink",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "ready-to-drink",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=300"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"slug\": \"ready-to-drink\",\n    \"name\": \"Ready to Drink\",\n    \"menus\": [\n      {\n        \"rank\": 1,\n        \"id\": 164,\n        \"name\": \"Butterscotch Latte Bottle\",\n        \"category\": \"Minuman Botol\",\n        \"price\": 22000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794822368474-butterscotch-botol.png\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 2,\n        \"id\": 166,\n        \"name\": \"Salted Creamy Latte Bottle\",\n        \"category\": \"Minuman Botol\",\n        \"price\": 25000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794822392170-salted-creamy-latte-botol.png\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 3,\n        \"id\": 165,\n        \"name\": \"Matcha Latte Bottle\",\n        \"category\": \"Minuman Botol\",\n        \"price\": 20000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1794822398919-matcha-botol.png\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 4,\n        \"id\": 122,\n        \"name\": \"Coca cola\",\n        \"category\": \"Minuman Kaleng\",\n        \"price\": 10000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1793769625335-1000000794.png\",\n        \"hot\": false\n      },\n      {\n        \"rank\": 5,\n        \"id\": 121,\n        \"name\": \"Sprite\",\n        \"category\": \"Minuman Kaleng\",\n        \"price\": 10000,\n        \"imageUrl\": \"https://api-pos.coffeeniskala.com/uploads/menu/1793768689257-1000000793.jpg\",\n        \"hot\": false\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "400 · limit tidak valid",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori?limit=0",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "0",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": false
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "coffee",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "Bad Request",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"status\": 400,\n  \"message\": \"limit harus angka 1-20.\",\n  \"errorStack\": \"\"\n}"
+        },
+        {
+          "name": "401 · API key salah",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "kunci-salah",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": false
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "coffee",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "Unauthorized",
+          "code": 401,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"status\": 401,\n  \"message\": \"API key tidak valid.\",\n  \"errorStack\": \"\"\n}"
+        },
+        {
+          "name": "404 · kategori tidak ada",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "teh",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "Not Found",
+          "code": 404,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"status\": 404,\n  \"message\": \"Kategori tidak ditemukan. Pilihan: coffee, non-coffee, main-course, snack-bakery, ready-to-drink.\",\n  \"errorStack\": \"\"\n}"
+        },
+        {
+          "name": "429 · terlalu banyak request",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{apiKey}}",
+                "description": "Hanya diperlukan jika server memasang `PUBLIC_API_KEY`. Saat ini tidak dipasang, jadi header ini dimatikan.",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/public/menus/:kategori",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "public",
+                "menus",
+                ":kategori"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "5",
+                  "description": "Jumlah menu yang diambil, angka 1–20. Default `5`.",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "kategori",
+                  "value": "coffee",
+                  "description": "Slug kategori website. Pilihan: `coffee`, `non-coffee`, `main-course`, `snack-bakery`, `ready-to-drink`. Huruf besar/kecil tidak berpengaruh."
+                }
+              ]
+            }
+          },
+          "status": "Too Many Requests",
+          "code": 429,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json; charset=utf-8"
+            },
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Retry-After",
+              "value": "42"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"success\": false,\n  \"message\": \"Terlalu banyak permintaan. Coba lagi dalam 42 detik.\"\n}"
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://api-pos.coffeeniskala.com",
+      "type": "string"
+    },
+    {
+      "key": "apiKey",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

@@ -2,10 +2,9 @@ const crypto = require("node:crypto");
 const createHttpError = require("http-errors");
 const config = require("../../config/env");
 const asyncHandler = require("../../shared/http/asyncHandler");
-const bestDrinksService = require("./bestDrinks.service");
+const menuSectionsService = require("./menuSections.service");
 
 const MAX_LIMIT = 20;
-const MAX_DAYS = 3650;
 
 const digest = (value) => crypto.createHash("sha256").update(String(value)).digest();
 
@@ -35,20 +34,30 @@ const queryNumber = (value, fallback, max) => {
   return Number.isInteger(number) && number >= 1 && number <= max ? number : NaN;
 };
 
-// GET /api/public/best-drinks[?limit=4][&days=30]
-// limit: how many (1-20, default 4); days: sales of the last n days
-// (default: all sales, like Best Seller on the POS Home).
-const getBestDrinks = asyncHandler(async (req, res, next) => {
-  const limit = queryNumber(req.query.limit, 4, MAX_LIMIT);
-  const days = queryNumber(req.query.days, null, MAX_DAYS);
+// ?limit=5 of the menu endpoint: menus in the section (1-20, default 5).
+// Invalid: a 400.
+const menuSectionOptions = (req) => {
+  const limit = queryNumber(req.query.limit, 5, MAX_LIMIT);
 
-  if (Number.isNaN(limit)) return next(createHttpError(400, `limit harus angka 1-${MAX_LIMIT}.`));
-  if (Number.isNaN(days)) return next(createHttpError(400, `days harus angka 1-${MAX_DAYS}.`));
+  if (Number.isNaN(limit)) throw createHttpError(400, `limit harus angka 1-${MAX_LIMIT}.`);
+  return { limit, baseUrl: baseUrlOf(req) };
+};
 
-  const menus = await bestDrinksService.listBestDrinks({ limit, days, baseUrl: baseUrlOf(req) });
+// GET /api/public/menus/:section[?limit=5] (coffee, non-coffee, main-course,
+// snack-bakery, ready-to-drink): one section, ranked on every sale since the
+// POS went live.
+const getMenuSection = asyncHandler(async (req, res, next) => {
+  const options = menuSectionOptions(req);
+  const slug = String(req.params.section || "").toLowerCase();
+  const section = await menuSectionsService.findMenuSection(slug, options);
+
+  if (!section) {
+    const slugs = menuSectionsService.SECTIONS.map((item) => item.slug).join(", ");
+    return next(createHttpError(404, `Kategori tidak ditemukan. Pilihan: ${slugs}.`));
+  }
 
   res.set("Cache-Control", "public, max-age=300");
-  res.status(200).json({ success: true, data: menus });
+  return res.status(200).json({ success: true, data: section });
 });
 
-module.exports = { getBestDrinks, requirePublicApiKey };
+module.exports = { getMenuSection, requirePublicApiKey };

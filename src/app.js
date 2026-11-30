@@ -42,9 +42,7 @@ const createApp = () => {
   app.use(cookieParser());
   app.use("/uploads", express.static(UPLOADS_DIR));
 
-  app.get("/", (req, res) => {
-    res.json({ message: "Hello from POS Server!" });
-  });
+  app.get("/", require("./modules/status/status.controller").getRoot);
 
   if (config.nodeEnv === "development") {
     app.get("/api/network-info", (req, res) => {

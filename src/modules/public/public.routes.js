@@ -1,11 +1,11 @@
-// External read-only API (best-selling drinks for the website), from any origin, without
-// a POS login. Mounted before the POS's own CORS (which only lets the POS
+// External read-only API (the website's menu, one section at a time), from
+// any origin, without a POS login. Mounted before the POS's own CORS (which only lets the POS
 // frontends in), so it carries its own CORS, limit and 404.
 const express = require("express");
 const cors = require("cors");
 const config = require("../../config/env");
 const { clientIpOf, createRateLimit } = require("../../shared/middleware/rateLimit");
-const { getBestDrinks, requirePublicApiKey } = require("./public.controller");
+const { getMenuSection, requirePublicApiKey } = require("./public.controller");
 
 const router = express.Router();
 
@@ -34,7 +34,7 @@ if (config.publicApi.perMinute > 0) {
 
 router.use(requirePublicApiKey);
 
-router.get("/best-drinks", getBestDrinks);
+router.get("/menus/:section", getMenuSection);
 
 router.use((req, res) => {
   res.status(404).json({ status: 404, message: "Endpoint tidak ditemukan." });
