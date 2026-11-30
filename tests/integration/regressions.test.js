@@ -721,6 +721,35 @@ describe("regressions", () => {
     assert.equal(polling.status, 410);
   });
 
+  it("keeps a menu's optional description, trimmed, through an edit that does not send it", async () => {
+    const category = (await request("POST", "/api/category", { as: "admin", body: { name: "Deskripsi Cat", icon: "x" } })).body.data;
+    const base = { categoryId: category.id, name: "Kopi Deskripsi", price: 18000 };
+    const created = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { ...base, description: "  Espresso dengan susu segar.  " },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const id = created.body.data.id;
+    assert.equal(created.body.data.description, "Espresso dengan susu segar.");
+
+    const kept = await request("PUT", `/api/menu-item/${id}`, { as: "admin", body: { ...base, price: 19000 } });
+    assert.equal(kept.status, 200, JSON.stringify(kept.body));
+    assert.equal(kept.body.data.description, "Espresso dengan susu segar.");
+
+    const cleared = await request("PUT", `/api/menu-item/${id}`, { as: "admin", body: { ...base, description: "   " } });
+    assert.equal(cleared.body.data.description, null);
+
+    const tooLong = await request("PUT", `/api/menu-item/${id}`, {
+      as: "admin",
+      body: { ...base, description: "a".repeat(1001) },
+    });
+    assert.equal(tooLong.status, 400);
+    assert.equal(tooLong.body.message, "Deskripsi maksimal 1000 karakter.");
+
+    const plain = await request("POST", "/api/menu-item", { as: "admin", body: { ...base, name: "Kopi Tanpa Deskripsi" } });
+    assert.equal(plain.body.data.description, null);
+  });
+
   it("gives any website the best-selling menus of a section, without login, crew meals left out", async () => {
     const [drinkRows] = await db.query(
       `SELECT mi.id, mi.name FROM menu_items mi
@@ -754,7 +783,7 @@ describe("regressions", () => {
     ];
 
     try {
-      const response = await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=2`, {
+      const response = await fetch(`${server.baseUrl}/api/public/menus/coffee`, {
         headers: { Origin: "https://coffeeniskala.com" },
       });
       const body = await response.json();
@@ -762,17 +791,20 @@ describe("regressions", () => {
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("access-control-allow-origin"), "*");
       assert.equal(body.data.slug, "coffee");
+      // Always the top 5.
+      assert.equal(body.data.menus.length, 5);
       assert.deepEqual(
-        body.data.menus.map((drink) => [drink.rank, drink.name]),
+        body.data.menus.slice(0, 2).map((drink) => [drink.rank, drink.name]),
         [[1, first.name], [2, second.name]]
       );
-      assert.deepEqual(Object.keys(body.data.menus[0]).sort(), ["category", "hot", "id", "imageUrl", "name", "price", "rank"]);
+      assert.deepEqual(Object.keys(body.data.menus[0]).sort(), ["description", "id", "name", "price", "rank"]);
 
-      // Always every sale since the start: days is not a filter.
-      const withDays = await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=2&days=1`);
-      assert.deepEqual(await withDays.json(), body);
-
-      assert.equal((await fetch(`${server.baseUrl}/api/public/menus/coffee?limit=0`)).status, 400);
+      // No parameters: limit and days (retired) change nothing.
+      for (const query of ["?limit=2&days=1", "?limit=0"]) {
+        const withQuery = await fetch(`${server.baseUrl}/api/public/menus/coffee${query}`);
+        assert.equal(withQuery.status, 200, query);
+        assert.deepEqual(await withQuery.json(), body, query);
+      }
       assert.equal((await fetch(`${server.baseUrl}/api/public/menus/teh`)).status, 404);
       // Retired: the drinks list and all sections at once.
       for (const path of ["/api/public/best-drinks", "/api/public/menus"]) {
@@ -1711,6 +1743,128 @@ describe("regressions", () => {
     });
     assert.equal(cogs.body.data.averageCost, 20);
     assert.equal(cogs.body.data.stockValue, 0, "the dialog preview shows Rp 0 as well");
+  });
+
+  it("Stock Opname (Penyesuaian Stok) sets the counted stock and keeps the selisih as Selisih Opname", async () => {
+    const addRaw = async (name, stock, averageCost, extra = {}) => {
+      const created = await request("POST", "/api/stock-item", {
+        as: "admin",
+        body: { name, category: "Bahan", unit: "gr", stock, ...extra },
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      if (averageCost) {
+        await request("PATCH", `/api/stock-item/${created.body.data.id}/cogs`, { as: "admin", body: { averageCost } });
+      }
+      return created.body.data.id;
+    };
+    const gula = await addRaw("Gula Opname", 1000, 20);
+    const kopi = await addRaw("Kopi Opname", 500, 100);
+    const cocok = await addRaw("Teh Opname", 300, 10);
+    const bebas = await addRaw("Es Opname", 0, 0, { isUnlimited: true });
+    const bukanResep = await addRaw("Aqua Opname", 10, 0, { isRecipeIngredient: false });
+    const rawRow = async (id) => {
+      const [[row]] = await db.query("SELECT stock, stock_value FROM stock_raw_items WHERE id = ?", [id]);
+      return [Number(row.stock), Number(row.stock_value)];
+    };
+    const opname = (as, body) => request("POST", "/api/stock-item/opnames", { as, body });
+
+    // Bad counts change nothing.
+    for (const body of [
+      { kind: "raw", counts: [] },
+      { kind: "lainnya", counts: [{ itemId: gula, actualStock: 1 }] },
+      { kind: "raw", counts: [{ itemId: gula, actualStock: -1 }] },
+      { kind: "raw", counts: [{ itemId: gula, actualStock: "" }] },
+      { kind: "raw", counts: [{ itemId: gula, actualStock: 1 }, { itemId: gula, actualStock: 2 }] },
+      { kind: "raw", counts: [{ itemId: gula, actualStock: 1 }, { itemId: bebas, actualStock: 2 }] },
+    ]) {
+      assert.equal((await opname("cashier", body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await opname("cashier", { kind: "raw", counts: [{ itemId: 999999, actualStock: 1 }] })).status, 404);
+    assert.deepEqual(await rawRow(gula), [1000, 20000]);
+
+    // Kasir counts: Gula 100 gr kurang (Rp 2.000 lost), Kopi 10 gr lebih
+    // (Rp 1.000 back), Teh as in the system (no row).
+    const counted = await opname("cashier", {
+      kind: "raw",
+      note: "opname mingguan",
+      counts: [
+        { itemId: gula, actualStock: 900 },
+        { itemId: kopi, actualStock: "510" },
+        { itemId: cocok, actualStock: 300 },
+      ],
+    });
+    assert.equal(counted.status, 201);
+    assert.deepEqual(
+      counted.body.data.lines.map((line) => [line.itemId, line.systemStock, line.actualStock, line.difference, line.cost]),
+      [[gula, 1000, 900, 100, 2000], [kopi, 500, 510, -10, -1000]]
+    );
+    assert.equal(counted.body.data.totalCost, 1000);
+    assert.deepEqual(await rawRow(gula), [900, 18000]);
+    assert.deepEqual(await rawRow(kopi), [510, 51000]);
+    assert.deepEqual(await rawRow(cocok), [300, 3000]);
+    const same = await opname("cashier", { kind: "raw", counts: [{ itemId: cocok, actualStock: 300 }] });
+    assert.deepEqual([same.status, same.body.data.lines, same.body.message], [201, [], "Stok fisik cocok dengan sistem."]);
+
+    // A bahan that is not a Bahan Resep is counted too, and a stock below 0
+    // (sold before it was bought) is set right at the latest unit cost.
+    assert.equal((await opname("cashier", { kind: "raw", counts: [{ itemId: bukanResep, actualStock: 8 }] })).status, 201);
+    assert.equal((await rawRow(bukanResep))[0], 8);
+    await db.query("UPDATE stock_raw_items SET stock = -2, stock_value = 0, unit_cost = 50 WHERE id = ?", [cocok]);
+    const minus = await opname("cashier", { kind: "raw", counts: [{ itemId: cocok, actualStock: 4 }] });
+    assert.deepEqual(
+      minus.body.data.lines.map((line) => [line.systemStock, line.difference, line.cost]),
+      [[-2, -6, -200]]
+    );
+    assert.deepEqual(await rawRow(cocok), [4, 200]);
+
+    // Bahan olahan: 10 porsi worth Rp 10.000, 7 counted.
+    const nasi = await request("POST", "/api/stock-item/semi", {
+      as: "admin",
+      body: { name: "Nasi Opname", unit: "porsi", components: [{ stockItemId: gula, quantity: 1 }] },
+    });
+    assert.equal(nasi.status, 201, JSON.stringify(nasi.body));
+    const nasiId = nasi.body.data.id;
+    await db.query("UPDATE stock_semi_items SET stock = 10, stock_value = 10000, unit_cost = 1000 WHERE id = ?", [nasiId]);
+    const semiCount = await opname("cashier", { kind: "semi", counts: [{ itemId: nasiId, actualStock: 7 }] });
+    assert.deepEqual(semiCount.body.data.lines.map((line) => [line.difference, line.cost]), [[3, 3000]]);
+    const [[semiRow]] = await db.query("SELECT stock, stock_value FROM stock_semi_items WHERE id = ?", [nasiId]);
+    assert.deepEqual([Number(semiRow.stock), Number(semiRow.stock_value)], [7, 7000]);
+
+    // Riwayat Opname per kind, and both summed per day for Metrik.
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+    const list = async (query) => (await request("GET", `/api/stock-item/opnames${query}`, { as: "cashier" })).body.data;
+    const raw = await list(`?kind=raw&from=${today}&to=${today}`);
+    const ours = raw.opnames.filter((row) => [gula, kopi].includes(row.itemId));
+    assert.deepEqual(
+      ours.map((row) => [row.kind, row.itemName, row.difference, row.unit, row.cost, row.note, row.userName]),
+      [
+        ["raw", "Kopi Opname", -10, "gr", -1000, "opname mingguan", "cashier"],
+        ["raw", "Gula Opname", 100, "gr", 2000, "opname mingguan", "cashier"],
+      ]
+    );
+    assert.ok((await list("?kind=semi")).opnames.every((row) => row.kind === "semi"));
+    const both = await list(`?from=${today}&to=${today}`);
+    assert.equal(
+      both.dailyTotals.find((day) => day.date === today).cost,
+      both.opnames.reduce((total, row) => total + row.cost, 0)
+    );
+    assert.equal((await request("GET", "/api/stock-item/opnames?kind=lainnya", { as: "cashier" })).status, 400);
+
+    // Undo: admins, the latest count of the item only.
+    await opname("admin", { kind: "raw", counts: [{ itemId: gula, actualStock: 850 }] });
+    const gulaRows = (await list("?kind=raw")).opnames.filter((row) => row.itemId === gula);
+    const undo = (as, id) => request("DELETE", `/api/stock-item/opnames/raw/${id}`, { as });
+    assert.equal((await undo("cashier", gulaRows[0].id)).status, 403);
+    assert.equal((await undo("admin", gulaRows[1].id)).status, 409);
+    assert.equal((await undo("admin", gulaRows[0].id)).status, 200);
+    assert.deepEqual(await rawRow(gula), [900, 18000]);
+    const kopiRow = ours[0];
+    assert.equal((await undo("admin", kopiRow.id)).status, 200);
+    assert.deepEqual(await rawRow(kopi), [500, 50000]);
+    assert.equal((await request("DELETE", `/api/stock-item/opnames/lainnya/${kopiRow.id}`, { as: "admin" })).status, 404);
+    // Deleting the bahan keeps its riwayat.
+    assert.equal((await request("DELETE", `/api/stock-item/semi/${nasiId}`, { as: "admin" })).status, 200);
+    assert.ok((await list("?kind=semi")).opnames.some((row) => row.itemName === "Nasi Opname"));
   });
 
   it("Modul 3: throws bahan baku away with a bukti foto and lists the kerugian of both kinds", async () => {

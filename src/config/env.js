@@ -60,9 +60,6 @@ const config = Object.freeze({
     publicApi: Object.freeze({
         // Set: callers must send it as X-API-Key. Empty: open to all.
         key: process.env.PUBLIC_API_KEY || "",
-        // Base of image URLs (https://api.pos.coffeeniskala.com); empty: the
-        // address the request came in on.
-        baseUrl: (process.env.PUBLIC_BASE_URL || "").trim().replace(/\/+$/, ""),
         perMinute: numberFromEnv("RATE_LIMIT_PUBLIC_PER_MINUTE", 120),
     }),
 });

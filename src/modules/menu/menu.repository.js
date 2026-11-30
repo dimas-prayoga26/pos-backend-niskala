@@ -25,6 +25,7 @@ const mapMenuItem = (row) => {
     id: row.id,
     categoryId: row.category_id,
     name: row.name,
+    description: row.description ?? null,
     price: regularPrice,
     regularPrice,
     onlinePrice: toNullableNumber(row.online_price),
@@ -376,15 +377,16 @@ const countImagePathReferences = async (imagePath) => {
 
 const insertMenuItem = async (
   connection,
-  { categoryId, name, shouldIncludeOnlinePlatform, imagePath, isAvailable, isLoyaltyPromo = false }
+  { categoryId, name, description = null, shouldIncludeOnlinePlatform, imagePath, isAvailable, isLoyaltyPromo = false }
 ) => {
   const [result] = await connection.query(
     `INSERT INTO menu_items
-      (category_id, name, include_online_platform, image_path, is_available, is_loyalty_promo)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      (category_id, name, description, include_online_platform, image_path, is_available, is_loyalty_promo)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [
       categoryId,
       name,
+      description,
       shouldIncludeOnlinePlatform ? 1 : 0,
       imagePath || null,
       isAvailable ? 1 : 0,
@@ -398,12 +400,13 @@ const insertMenuItem = async (
 const updateMenuItem = async (
   connection,
   id,
-  { categoryId, name, shouldIncludeOnlinePlatform, imagePath, isAvailable, isLoyaltyPromo = false }
+  { categoryId, name, description = null, shouldIncludeOnlinePlatform, imagePath, isAvailable, isLoyaltyPromo = false }
 ) => {
   await connection.query(
     `UPDATE menu_items
      SET category_id = ?,
          name = ?,
+         description = ?,
          include_online_platform = ?,
          image_path = ?,
          is_available = ?,
@@ -412,6 +415,7 @@ const updateMenuItem = async (
     [
       categoryId,
       name,
+      description,
       shouldIncludeOnlinePlatform ? 1 : 0,
       imagePath || null,
       isAvailable ? 1 : 0,

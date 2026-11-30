@@ -1,8 +1,8 @@
 // The website's menu in its five sections. A POS category falls in a section
 // by its name; one whose name says nothing follows its Best Seller tab
 // (Pengaturan → Best Seller). Catering, add-ons, Kategori Promo and loyalty
-// rewards stay out. Only menus on sale, with their name, price and photo;
-// how many were sold stays here.
+// rewards stay out. Only menus on sale, with their name, description and
+// price; how many were sold stays here.
 const { pool } = require("../../infrastructure/database/pool");
 const MenuItem = require("../menu/menu.repository");
 
@@ -38,19 +38,13 @@ const sectionOf = (category) => {
 };
 
 // "Hot Aren Latte" is the hot copy of "Aren Latte" (a category named Hot
-// holds copies under the same names): one menu on the website, hot: true.
+// holds copies under the same names): one menu on the website.
 const HOT_PREFIX = /^hot\s+/i;
 const isHotCopy = (menu) => HOT_PREFIX.test(String(menu.name || "").trim()) || /\bhot\b/i.test(menu.category?.name || "");
 const menuKeyOf = (name) => String(name || "").trim().replace(HOT_PREFIX, "").toLowerCase();
 
 // Free crew meals say nothing about what customers like.
 const EXCLUDED_ORDER_TYPES = ["Crew"];
-
-const toImageUrl = (imagePath, baseUrl) => {
-  if (!imagePath) return null;
-  if (/^https?:\/\//i.test(imagePath)) return imagePath;
-  return `${baseUrl}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
-};
 
 // Same rule as the cashier's menu card: the price less its discount percent.
 const finalPriceOf = (price, discountPercent) => {
@@ -78,14 +72,16 @@ const findSales = async () => {
   }));
 };
 
-const toPublicMenu = (menu, hot, baseUrl) => ({
-  id: menu.id,
-  name: menu.name,
-  category: menu.category.name,
-  price: finalPriceOf(menu.regularPrice, Number(menu.discountPercent) || 0),
-  imageUrl: toImageUrl(menu.imagePath, baseUrl),
-  hot,
-});
+// main: the menu, else its Hot copy; the description of whichever has one.
+const toPublicMenu = (main, hot) => {
+  const menu = main || hot;
+  return {
+    id: menu.id,
+    name: menu.name,
+    description: main?.description || hot?.description || null,
+    price: finalPriceOf(menu.regularPrice, Number(menu.discountPercent) || 0),
+  };
+};
 
 // The top menus of each section: quantity sold, a menu and its Hot copy
 // counted together; ties, and menus never sold, in the POS order (a section
@@ -93,7 +89,7 @@ const toPublicMenu = (menu, hot, baseUrl) => ({
 // website's order.
 // menuItems: sellable menus in the POS order; salesRows: [{ menuItemId,
 // name, quantity }] (see findSales).
-const buildMenuSections = (menuItems, { baseUrl = "", salesRows = [], limit = 5 } = {}) => {
+const buildMenuSections = (menuItems, { salesRows = [], limit = 5 } = {}) => {
   const entriesBySection = new Map(SECTIONS.map(({ slug }) => [slug, new Map()]));
   const entryByMenuId = new Map();
   const entryByName = new Map();
@@ -128,7 +124,7 @@ const buildMenuSections = (menuItems, { baseUrl = "", salesRows = [], limit = 5 
     menus: [...entriesBySection.get(slug).values()]
       .sort((first, second) => second.quantity - first.quantity || first.order - second.order)
       .slice(0, limit)
-      .map(({ main, hot }, index) => ({ rank: index + 1, ...toPublicMenu(main || hot, Boolean(hot), baseUrl) })),
+      .map(({ main, hot }, index) => ({ rank: index + 1, ...toPublicMenu(main, hot) })),
   }));
 };
 
@@ -152,11 +148,14 @@ const findSalesRows = async () => {
   return cachedSales.salesRows;
 };
 
-// One section by its slug (null: none such), limit menus in it.
-const findMenuSection = async (slug, { baseUrl = "", limit = 5 } = {}) => {
+// The website always shows a section's top 5.
+const TOP_MENUS = 5;
+
+// One section by its slug (null: none such), its top 5 menus.
+const findMenuSection = async (slug) => {
   if (!SECTIONS.some((section) => section.slug === slug)) return null;
   const [menuItems, salesRows] = await Promise.all([findMenuItems(), findSalesRows()]);
-  return buildMenuSections(menuItems, { baseUrl, salesRows, limit }).find((section) => section.slug === slug);
+  return buildMenuSections(menuItems, { salesRows, limit: TOP_MENUS }).find((section) => section.slug === slug);
 };
 
-module.exports = { SECTIONS, buildMenuSections, finalPriceOf, findMenuSection, sectionOf, toImageUrl };
+module.exports = { SECTIONS, buildMenuSections, finalPriceOf, findMenuSection, sectionOf };

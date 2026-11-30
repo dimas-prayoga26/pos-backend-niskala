@@ -33,6 +33,7 @@ const { ensureDayClosingSchema } = require("./dayClosingSchema");
 const { ensureShoppingSchema } = require("./shoppingSchema");
 const { ensureSupplySchema } = require("./supplySchema");
 const { ensureWasteSchema } = require("./wasteSchema");
+const { ensureOpnameSchema } = require("./opnameSchema");
 const { ensureMerkSchema } = require("./merkSchema");
 const { seedCogsSheet } = require("./cogsSeed");
 const { seedCogsCategories, seedSheetCategoryTabs } = require("./cogsCategorySeed");
@@ -101,6 +102,7 @@ const connectDB = async () => {
       id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
       category_id INT UNSIGNED NOT NULL,
       name VARCHAR(150) NOT NULL,
+      description TEXT NULL,
       include_online_platform BOOLEAN NOT NULL DEFAULT FALSE,
       image_path VARCHAR(255),
       is_available BOOLEAN NOT NULL DEFAULT TRUE,
@@ -112,7 +114,6 @@ const connectDB = async () => {
         ON DELETE CASCADE
     )
   `);
-  await runSafeMigration("ALTER TABLE menu_items DROP COLUMN description");
   await runSafeMigration("ALTER TABLE menu_items CHANGE COLUMN image_url image_path VARCHAR(255) NULL");
   await runSafeMigration("UPDATE menu_items SET image_path = NULL WHERE image_path IS NOT NULL AND image_path NOT LIKE '/uploads/%'");
   // Databases from before menu_item_prices still carry price columns on
@@ -686,6 +687,7 @@ const bootstrapDatabase = async () => {
   await ensureMerkSchema(pool);
   await ensureSemiItemsSchema(pool);
   await ensureWasteSchema(pool);
+  await ensureOpnameSchema(pool);
   await ensureRecipeIngredientSchema(pool);
   await ensureHppPendingSchema(pool);
   await ensureDayClosingSchema(pool);
@@ -708,6 +710,10 @@ const bootstrapDatabase = async () => {
     if (menuColumns.has("loyalty_reward_stamps")) {
       await pool.query("UPDATE menu_items SET is_loyalty_promo = TRUE WHERE loyalty_reward_stamps IS NOT NULL");
     }
+  }
+  // Deskripsi of a menu (menu form), shown on the website (public API).
+  if (!menuColumns.has("description")) {
+    await pool.query("ALTER TABLE menu_items ADD COLUMN description TEXT NULL AFTER name");
   }
   // Pengaturan → API: outside services and their keys (loyalty moved in from .env).
   await ensureApiIntegrationsSchema(pool);

@@ -21,6 +21,18 @@ const resolveBasePrice = ({ categoryId, name, price, regularPrice }) => {
   return basePrice;
 };
 
+const MAX_DESCRIPTION_LENGTH = 1000;
+
+// Deskripsi (optional): trimmed, empty is null. undefined: not sent.
+const normalizeDescription = (value) => {
+  if (value === undefined) return undefined;
+  const description = String(value ?? "").trim();
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    throw createHttpError(400, `Deskripsi maksimal ${MAX_DESCRIPTION_LENGTH} karakter.`);
+  }
+  return description || null;
+};
+
 const toMenuItemRecord = (input) => {
   const basePrice = resolveBasePrice(input);
 
@@ -28,6 +40,7 @@ const toMenuItemRecord = (input) => {
     ...buildMenuItemRecord({ ...input, price: basePrice, regularPrice: basePrice }),
     categoryId: input.categoryId,
     name: input.name,
+    description: normalizeDescription(input.description),
     imagePath: input.imagePath,
     // Only an omitted flag defaults to available; an explicit null stays falsy.
     isAvailable: input.isAvailable === undefined ? true : input.isAvailable,
@@ -94,6 +107,8 @@ const update = async (id, input) => {
   const record = toMenuItemRecord(input);
   const previousMenuItem = await MenuItem.findById(id);
   if (!previousMenuItem) return null;
+  // A caller that does not send the description keeps it.
+  if (record.description === undefined) record.description = previousMenuItem.description;
 
   await withTransaction(async (connection) => {
     const bundle = await resolveBundleItems(connection, input, id);

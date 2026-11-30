@@ -99,53 +99,47 @@ describe("website menu sections", () => {
     const [coffee] = buildMenuSections(coffees, { salesRows });
 
     assert.deepEqual(
-      coffee.menus.map((item) => [item.rank, item.name, item.hot]),
+      coffee.menus.map((item) => [item.rank, item.name]),
       [
-        [1, "Aren Latte", true],
-        [2, "Cappuccino", false],
-        [3, "Signature", false],
+        [1, "Aren Latte"],
+        [2, "Cappuccino"],
+        [3, "Signature"],
         // Never sold: filled up in the POS order.
-        [4, "Americano", false],
-        [5, "Cafe Latte", false],
+        [4, "Americano"],
+        [5, "Cafe Latte"],
       ]
     );
     assert.equal(buildMenuSections(coffees, { salesRows, limit: 2 })[0].menus.length, 2);
   });
 
-  it("shows a menu and its Hot copy once, hot: true", () => {
+  it("shows a menu and its Hot copy once, with the description either one has", () => {
     const [coffee] = buildMenuSections([
-      menu("Hot Aren Latte", "White Coffee"),
+      menu("Hot Aren Latte", "White Coffee", { description: "Gula aren, espresso, susu." }),
       menu("Aren Latte", "White Coffee"),
       menu("Montblanc", "Black Coffee"),
       menu("Hot Long Black", "Black Coffee"),
     ]);
 
     assert.deepEqual(
-      coffee.menus.map((item) => [item.name, item.hot]),
+      coffee.menus.map((item) => [item.name, item.description]),
       [
-        ["Aren Latte", true],
-        ["Montblanc", false],
-        ["Hot Long Black", true],
+        ["Aren Latte", "Gula aren, espresso, susu."],
+        ["Montblanc", null],
+        ["Hot Long Black", null],
       ]
     );
   });
 
-  it("gives only public fields, the discounted price and a full image URL", () => {
-    const [, nonCoffee] = buildMenuSections([menu("Matcha Latte", "Matcha Series", { discountPercent: 10 })], {
-      baseUrl: "https://api.example.com",
-    });
+  it("gives only the rank, id, name, description and discounted price", () => {
+    const [, nonCoffee] = buildMenuSections([
+      menu("Matcha Latte", "Matcha Series", { discountPercent: 10, description: "Matcha dan susu." }),
+      menu("Thai Tea", "Tea Based"),
+    ]);
 
     assert.deepEqual(nonCoffee.menus, [
-      {
-        rank: 1,
-        id: nonCoffee.menus[0].id,
-        name: "Matcha Latte",
-        category: "Matcha Series",
-        price: 18000,
-        imageUrl: "https://api.example.com/uploads/menu/matcha-latte.jpg",
-        hot: false,
-      },
+      { rank: 1, id: nonCoffee.menus[0].id, name: "Matcha Latte", description: "Matcha dan susu.", price: 18000 },
+      { rank: 2, id: nonCoffee.menus[1].id, name: "Thai Tea", description: null, price: 20000 },
     ]);
-    assert.doesNotMatch(JSON.stringify(nonCoffee), /hpp|cost|recipe|ingredient|quantity|sold/i);
+    assert.doesNotMatch(JSON.stringify(nonCoffee), /hpp|cost|recipe|ingredient|quantity|sold|image|uploads/i);
   });
 });
