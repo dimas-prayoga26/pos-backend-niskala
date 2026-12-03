@@ -11,19 +11,38 @@ describe("API status page", () => {
     const page = renderStatusPage({ connected: true, checkedAt: CHECKED_AT });
 
     assert.match(page, /<title>API POS · Terhubung<\/title>/);
-    assert.match(page, /Steker tersambung ke stopkontak/);
-    assert.match(page, /Server dan database berjalan normal\./);
+    assert.match(page, /<main data-state="connected">/);
+    assert.match(page, /<div class="plug" data-plug="connected">\s*<svg[^>]*Steker tersambung ke stopkontak/);
+    assert.match(page, /<div class="plug" data-plug="disconnected" hidden>/);
+    assert.match(page, /<span id="status-title">Terhubung<\/span>/);
+    assert.match(page, /id="status-detail">Server dan database berjalan normal\.</);
     assert.match(page, /Dicek 10\.04\.05 WIB|Dicek 10:04:05 WIB/);
-    assert.doesNotMatch(page, /Terputus/);
   });
 
   it("shows the plug pulled out when it does not", () => {
     const page = renderStatusPage({ connected: false, checkedAt: CHECKED_AT });
 
     assert.match(page, /<title>API POS · Terputus<\/title>/);
-    assert.match(page, /Steker tercabut dari stopkontak/);
-    assert.match(page, /database tidak bisa dihubungi/);
-    assert.doesNotMatch(page, /Terhubung/);
+    assert.match(page, /<main data-state="disconnected">/);
+    assert.match(page, /<div class="plug" data-plug="connected" hidden>/);
+    assert.match(page, /<div class="plug" data-plug="disconnected">\s*<svg[^>]*Steker tercabut dari stopkontak/);
+    assert.match(page, /<span id="status-title">Terputus<\/span>/);
+    assert.match(page, /id="status-detail">Server berjalan, tetapi database tidak bisa dihubungi\.</);
+  });
+
+  it("checks again from the open page, so a server that stops answering pulls the plug out", () => {
+    const page = renderStatusPage({ connected: true, checkedAt: CHECKED_AT });
+    const script = /<script>([\s\S]*)<\/script>/.exec(page)[1];
+
+    // No reload that would leave the last page standing when it fails.
+    assert.doesNotMatch(page.replace(/<noscript>[\s\S]*?<\/noscript>/, ""), /http-equiv="refresh"/);
+    assert.match(script, /fetch\(location\.pathname/);
+    assert.match(script, /controller\.abort\(\), 15000/);
+    assert.match(script, /setTimeout\(check, 30000\)/);
+    assert.match(script, /"unreachable":\{"title":"Terputus","detail":"Server tidak merespons\."/);
+    // Only the server's own page counts as an answer.
+    assert.match(script, /<main data-state="\(connected\|disconnected\)"/);
+    assert.doesNotThrow(() => new Function(script));
   });
 });
 

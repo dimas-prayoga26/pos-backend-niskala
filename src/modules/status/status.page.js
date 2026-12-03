@@ -1,6 +1,10 @@
 // The page a browser gets at the API's address (api-pos.coffeeniskala.com):
 // a plug in its socket when the server reaches its database, pulled out
 // when it does not. Nothing in it comes from a request.
+//
+// The open page checks again on its own: a server that does not answer, or
+// an error page in its place (Cloudflare 522 / 523 / 525), also pulls the
+// plug out. A page that cannot load at all is Cloudflare's own.
 
 const COLORS = {
   connected: "#34d399",
@@ -39,35 +43,98 @@ const PLUG_DISCONNECTED = `
   <path d="M223 23 L237 37 M237 23 L223 37" fill="none" stroke="#101010" stroke-width="4" stroke-linecap="round"/>
 </svg>`;
 
+const PLUGS = { connected: PLUG_CONNECTED, disconnected: PLUG_DISCONNECTED };
+
+// "unreachable" is the open page's own finding: no answer, or not this page.
 const STATES = {
   connected: {
     title: "Terhubung",
     detail: "Server dan database berjalan normal.",
     color: COLORS.connected,
-    image: PLUG_CONNECTED,
+    plug: "connected",
   },
   disconnected: {
     title: "Terputus",
     detail: "Server berjalan, tetapi database tidak bisa dihubungi.",
     color: COLORS.disconnected,
-    image: PLUG_DISCONNECTED,
+    plug: "disconnected",
+  },
+  unreachable: {
+    title: "Terputus",
+    detail: "Server tidak merespons.",
+    color: COLORS.disconnected,
+    plug: "disconnected",
   },
 };
 
-// The page looks again on its own every 30 seconds.
+// The page looks again on its own every 30 seconds, and waits 15 for an
+// answer (Cloudflare gives up on the server after about 20: its 522).
 const REFRESH_SECONDS = 30;
+const TIMEOUT_SECONDS = 15;
 
-const timeInJakarta = (date) =>
-  new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(date);
+const CLOCK_OPTIONS = {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+};
+
+const timeInJakarta = (date) => new Intl.DateTimeFormat("id-ID", CLOCK_OPTIONS).format(date);
+
+// Runs in the browser. 200 or 503 with this page's data-state is the
+// server's own answer; anything else (Cloudflare's 52x page, a proxy
+// error) or nothing within the timeout is "unreachable", with the code
+// when there is one.
+const CHECK_SCRIPT = `
+(() => {
+  const states = ${JSON.stringify(STATES)};
+  const clock = new Intl.DateTimeFormat("id-ID", ${JSON.stringify(CLOCK_OPTIONS)});
+  const main = document.querySelector("main");
+  const show = (key, code) => {
+    const state = states[key];
+    main.dataset.state = key;
+    document.title = "API POS · " + state.title;
+    document.getElementById("status-title").textContent = state.title;
+    document.getElementById("status-detail").textContent = code
+      ? state.detail.replace(/\\.$/, " (kode " + code + ").")
+      : state.detail;
+    document.querySelector(".dot").style.background = state.color;
+    document.querySelectorAll("[data-plug]").forEach((plug) => {
+      plug.hidden = plug.dataset.plug !== state.plug;
+    });
+    document.getElementById("status-checked").textContent = "Dicek " + clock.format(new Date()) + " WIB";
+  };
+  const check = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ${TIMEOUT_SECONDS * 1000});
+    try {
+      const response = await fetch(location.pathname, {
+        headers: { Accept: "text/html" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const html = await response.text();
+      const answer = /<main data-state="(connected|disconnected)"/.exec(html);
+      if (answer && (response.status === 200 || response.status === 503)) show(answer[1]);
+      else show("unreachable", response.status);
+    } catch {
+      show("unreachable");
+    } finally {
+      clearTimeout(timer);
+      setTimeout(check, ${REFRESH_SECONDS * 1000});
+    }
+  };
+  setTimeout(check, ${REFRESH_SECONDS * 1000});
+})();
+`;
 
 const renderStatusPage = ({ connected, checkedAt = new Date() }) => {
-  const state = connected ? STATES.connected : STATES.disconnected;
+  const key = connected ? "connected" : "disconnected";
+  const state = STATES[key];
+  const plugs = Object.entries(PLUGS)
+    .map(([plug, image]) => `<div class="plug" data-plug="${plug}"${plug === state.plug ? "" : " hidden"}>${image}</div>`)
+    .join("\n  ");
 
   return `<!doctype html>
 <html lang="id">
@@ -75,7 +142,7 @@ const renderStatusPage = ({ connected, checkedAt = new Date() }) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta http-equiv="refresh" content="${REFRESH_SECONDS}">
+<noscript><meta http-equiv="refresh" content="${REFRESH_SECONDS}"></noscript>
 <title>API POS · ${state.title}</title>
 <style>
   html, body { margin: 0; height: 100%; }
@@ -88,8 +155,10 @@ const renderStatusPage = ({ connected, checkedAt = new Date() }) => {
     width: 100%; max-width: 480px; box-sizing: border-box; padding: 40px 24px;
     display: flex; flex-direction: column; align-items: center; gap: 32px; text-align: center;
   }
+  [hidden] { display: none !important; }
   .label { margin: 0; font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: #ababab; }
-  svg { width: 100%; max-width: 400px; height: auto; }
+  .plug { width: 100%; max-width: 400px; }
+  svg { display: block; width: 100%; height: auto; }
   .status { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   h1 { margin: 0; display: flex; align-items: center; gap: 12px; font-size: 32px; font-weight: 600; }
   .dot { width: 14px; height: 14px; border-radius: 50%; background: ${state.color}; }
@@ -98,15 +167,16 @@ const renderStatusPage = ({ connected, checkedAt = new Date() }) => {
 </style>
 </head>
 <body>
-<main>
+<main data-state="${key}">
   <p class="label">API POS</p>
-  ${state.image}
-  <div class="status">
-    <h1><span class="dot" aria-hidden="true"></span>${state.title}</h1>
-    <p class="detail">${state.detail}</p>
-    <p class="checked">Dicek ${timeInJakarta(checkedAt)} WIB</p>
+  ${plugs}
+  <div class="status" aria-live="polite">
+    <h1><span class="dot" aria-hidden="true"></span><span id="status-title">${state.title}</span></h1>
+    <p class="detail" id="status-detail">${state.detail}</p>
+    <p class="checked" id="status-checked">Dicek ${timeInJakarta(checkedAt)} WIB</p>
   </div>
 </main>
+<script>${CHECK_SCRIPT}</script>
 </body>
 </html>
 `;
