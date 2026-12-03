@@ -8,11 +8,13 @@ const { isSupplyItemName } = require("./supply.repository");
 
 const toNonNegativeNumber = (value) => Math.max(Number(value) || 0, 0);
 
-const rethrowDuplicateName = (name) => (error) => {
-  if (isDuplicateEntryError(error)) {
-    throw createHttpError(409, `Bahan ${name} sudah ada di Stok → Bahan Baku.`);
+// A hidden bahan (is_active = 0) keeps its name, so the list may not show it.
+const rethrowDuplicateName = (name) => async (error) => {
+  if (!isDuplicateEntryError(error)) throw error;
+  if (await StockItem.isHiddenName(name)) {
+    throw createHttpError(409, `${name} sudah dipakai bahan yang disembunyikan. Pilih nama lain.`);
   }
-  throw error;
+  throw createHttpError(409, `Bahan ${name} sudah ada di Stok → Bahan Baku.`);
 };
 
 const normalizeStockPayload = (body) => ({
@@ -23,7 +25,7 @@ const normalizeStockPayload = (body) => ({
   minimumStock: toNonNegativeNumber(body.minimumStock),
   supplier: String(body.supplier || "").trim(),
   isUnlimited: Boolean(body.isUnlimited),
-  // Only used on create; the flag has its own endpoint (PATCH /:id/recipe-use).
+  // Tambah Bahan and Edit Bahan; the table's switch uses PATCH /:id/recipe-use.
   isRecipeIngredient: body.isRecipeIngredient === undefined ? true : Boolean(body.isRecipeIngredient),
 });
 
@@ -78,23 +80,48 @@ const addStockItem = asyncHandler(async (req, res, next) => {
   });
 });
 
+// A bahan a recipe uses stays a Bahan Resep, so the recipe editors keep
+// showing what the recipes contain. The error, or null.
+const recipeUseError = async (id) => {
+  const usedBy = [...(await StockItem.findRecipeMenuNames(id)), ...(await StockItem.findSemiItemNames(id))];
+  return usedBy.length
+    ? createHttpError(409, `Bahan masih dipakai di resep: ${usedBy.join(", ")}. Hapus dari resep terlebih dahulu.`)
+    : null;
+};
+
+// Edit Bahan: nama, kategori, satuan, minimum and Bahan Resep. A new satuan
+// is a Konversi Satuan (unitFactor: 1 old unit in the new one, asked only
+// when the server does not convert the pair); stok and COGS never change here.
 const updateStockItem = asyncHandler(async (req, res, next) => {
+  const { id } = req.params;
   const payload = normalizeStockPayload(req.body);
+  payload.unit = payload.unit.toLowerCase();
   const validationError = await validateStockPayload(payload);
 
   if (validationError) return next(validationError);
+  if (payload.unit.length > 30) return next(createHttpError(400, "Satuan maksimal 30 huruf."));
+  if (!payload.isRecipeIngredient) {
+    const error = await recipeUseError(id);
+    if (error) return next(error);
+  }
 
-  const stockItem = await StockItem.update(req.params.id, payload).catch(rethrowDuplicateName(payload.name));
+  const updated = await StockItem.update(id, { ...payload, unitFactor: req.body.unitFactor }).catch(
+    rethrowDuplicateName(payload.name)
+  );
 
-  if (!stockItem) {
+  if (!updated) {
     return next(createHttpError(404, "Stock item not found!"));
   }
 
-  emitStockChanged("stock-item-updated", stockItem.id);
+  const { item, conversion } = updated;
+  const isi = conversion && Number(conversion.factor).toLocaleString("id-ID", { maximumFractionDigits: 3 });
+  emitStockChanged("stock-item-updated", item.id);
   res.status(200).json({
     success: true,
-    message: "Stock item updated!",
-    data: stockItem,
+    message: conversion
+      ? `${item.name} disimpan. Satuan dikonversi: 1 ${conversion.fromUnit} = ${isi} ${item.unit}.`
+      : `${item.name} disimpan.`,
+    data: item,
   });
 });
 
@@ -142,15 +169,8 @@ const updateStockRecipeUse = asyncHandler(async (req, res, next) => {
   const isRecipeIngredient = Boolean(req.body.isRecipeIngredient);
 
   if (!isRecipeIngredient) {
-    const usedBy = [
-      ...(await StockItem.findRecipeMenuNames(id)),
-      ...(await StockItem.findSemiItemNames(id)),
-    ];
-    if (usedBy.length) {
-      return next(
-        createHttpError(409, `Bahan masih dipakai di resep: ${usedBy.join(", ")}. Hapus dari resep terlebih dahulu.`)
-      );
-    }
+    const error = await recipeUseError(id);
+    if (error) return next(error);
   }
 
   const stockItem = await StockItem.setRecipeIngredient(id, isRecipeIngredient);
