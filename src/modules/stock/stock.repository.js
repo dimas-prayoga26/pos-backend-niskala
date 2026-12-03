@@ -79,6 +79,15 @@ const isSemiItemName = async (name) => {
   return rows.length > 0;
 };
 
+const isHiddenName = async (name) => {
+  const [rows] = await pool.query(
+    "SELECT id FROM stock_raw_items WHERE name = ? AND is_active = FALSE LIMIT 1",
+    [name]
+  );
+
+  return rows.length > 0;
+};
+
 const create = async ({
   name,
   category,
@@ -124,59 +133,44 @@ const reactivateByName = async ({ name, category, minimumStock = 0, supplier, is
 // stock) instead of the whole-rupiah unit_cost, so editing stock does not
 // shift the asset value. It reads the old `stock`, so it must come before the
 // `stock` assignment (MySQL applies SET assignments left to right). Takes the
-// new stock twice.
+// new stock twice. Used by supply.repository.
 const RESCALED_STOCK_VALUE = `CASE
   WHEN stock > 0 AND stock_value > 0 THEN ROUND(stock_value * ? / stock, 2)
   ELSE ROUND(? * unit_cost, 2)
 END`;
 
-// Recipe quantities are stored in the stock item's unit, so switching between
-// convertible units (e.g. gr -> kg) rescales them; other unit changes leave them.
-const update = async (
-  id,
-  { name, category, unit, stock = 0, minimumStock = 0, supplier, isUnlimited = false }
-) => {
-  const updated = await withTransaction(async (connection) => {
+// Edit Bahan: nama, kategori, minimum and Bahan Resep. Stok, COGS and supplier
+// only change through Belanja / Penyesuaian Stok. A new satuan goes through
+// Konversi Satuan (convertUnitIn, factor = 1 old unit in new units) first, so
+// stok, COGS, recipes and purchase lines follow; minimumStock is then in the
+// new satuan. Returns { item, conversion: { fromUnit, factor } | null }, or
+// null when there is no such bahan.
+const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient = true, unitFactor }) =>
+  withTransaction(async (connection) => {
     const [[current]] = await connection.query(
       "SELECT unit FROM stock_raw_items WHERE id = ? FOR UPDATE",
       [id]
     );
-    if (!current) return false;
+    if (!current) return null;
+
+    const conversion =
+      unitKey(unit) === unitKey(current.unit)
+        ? null
+        : await convertUnitIn(connection, id, { unit, factor: unitFactor });
 
     await connection.query(
       `UPDATE stock_raw_items
-       SET name = ?,
-           category = ?,
-           unit = ?,
-           stock_value = ${RESCALED_STOCK_VALUE},
-           stock = ?,
-           minimum_stock = ?,
-           supplier = ?,
-           is_unlimited = ?
+       SET name = ?, category = ?, minimum_stock = ?, is_recipe_ingredient = ?
        WHERE id = ?`,
-      [name, category, unit, stock, stock, stock, minimumStock, supplier || null, isUnlimited ? 1 : 0, id]
+      [name, category, minimumStock, isRecipeIngredient ? 1 : 0, id]
     );
 
-    const fromUnit = String(current.unit || "").trim().toLowerCase();
-    const toUnit = String(unit || "").trim().toLowerCase();
-    if (fromUnit !== toUnit && areConvertible(fromUnit, toUnit)) {
-      const factor = convertBetweenUnits(1, fromUnit, toUnit);
-      await connection.query(
-        "UPDATE menu_item_recipes SET quantity = ROUND(quantity * ?, 4) WHERE stock_item_id = ?",
-        [factor, id]
-      );
-      await connection.query(
-        "UPDATE stock_semi_item_recipes SET quantity = ROUND(quantity * ?, 4) WHERE stock_item_id = ?",
-        [factor, id]
-      );
-      await refreshMenuCosts(connection, { stockItemIds: [id] });
-    }
-
-    return true;
+    const [[row]] = await connection.query("SELECT * FROM stock_raw_items WHERE id = ?", [id]);
+    return {
+      item: mapStockItem(row),
+      conversion: conversion && { fromUnit: conversion.fromUnit, factor: conversion.factor },
+    };
   });
-
-  return updated ? findById(id) : null;
-};
 
 const updateCogs = async (id, { averageCost = 0, supplier }) => {
   const updated = await withTransaction(async (connection) => {
@@ -348,6 +342,7 @@ module.exports = {
   findRecipeMenuNames,
   findSemiItemNames,
   getStockStatus,
+  isHiddenName,
   isSemiItemName,
   reactivateByName,
   RESCALED_STOCK_VALUE,

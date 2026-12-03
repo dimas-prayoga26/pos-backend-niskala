@@ -1723,11 +1723,14 @@ describe("regressions", () => {
     assert.equal(cogs.body.data.averageCost, 211);
     assert.equal(cogs.body.data.stockValue, 338000);
 
-    const halved = await request("PUT", `/api/stock-item/${id}`, {
+    // Ubah (Edit Bahan) leaves the stock and its exact value alone: stock
+    // moves through Penyesuaian Stok.
+    const edited = await request("PUT", `/api/stock-item/${id}`, {
       as: "admin",
       body: { name: "Matcha Nilai", category: "Bahan", unit: "gr", stock: 800 },
     });
-    assert.equal(halved.body.data.stockValue, 169000, "not 800 x 211 = 168.800");
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.deepEqual([edited.body.data.stock, edited.body.data.stockValue], [1600, 338000]);
   });
 
   it("never stores a negative stock value when COGS is set on negative stock", async () => {
