@@ -1,4 +1,5 @@
 // Request/seed normalizers for a menu item's recipe and price row.
+const { normalizeSubstitutes } = require("./menu.ingredientSwaps");
 
 // Recipe quantities are stored as plain numbers (shown as 8, 0.015); rounding
 // to 4 decimals keeps float noise like 0.30000000000000004 out of the table.
@@ -6,7 +7,8 @@ const roundRecipeQuantity = (value) =>
   Math.round((Number(value) || 0) * 10000) / 10000;
 
 // An ingredient is a bahan olahan when semiItemId is set, otherwise a
-// bahan baku (stockItemId).
+// bahan baku (stockItemId). A bahan olahan may carry its Pilihan
+// (substitutes: [{ semiItemId, extraPrice }]).
 const normalizeIngredient = (ingredient) => {
   const semiItemId = Number(ingredient?.semiItemId || ingredient?.semi_item_id) || null;
 
@@ -17,6 +19,7 @@ const normalizeIngredient = (ingredient) => {
     semiItemId,
     quantity: roundRecipeQuantity(ingredient?.quantity),
     note: String(ingredient?.note || "").trim(),
+    substitutes: semiItemId ? normalizeSubstitutes(semiItemId, ingredient?.substitutes) : [],
   };
 };
 
@@ -39,6 +42,10 @@ const normalizeIngredients = (ingredients) => {
 
       if (existing) {
         existing.quantity = roundRecipeQuantity(existing.quantity + ingredient.quantity);
+        existing.substitutes = normalizeSubstitutes(existing.semiItemId, [
+          ...existing.substitutes,
+          ...ingredient.substitutes,
+        ]);
       } else {
         ingredientsByItemKey.set(key, ingredient);
       }
