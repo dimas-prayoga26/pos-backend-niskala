@@ -119,6 +119,8 @@ describe("regressions", () => {
     const [runs] = await db.query("SELECT name FROM seed_runs ORDER BY name");
     assert.deepEqual(runs.map((run) => run.name), [
       "cogs-categories-2026-11", "cogs-category-tabs-2026-11", "cogs-menus-2026-11", "cogs-sheet-2026-11",
+      // The old per-bahan-olahan pengganti copied once into each menu's Pilihan.
+      "menu_semi_substitutes_from_semi_rules",
     ]);
 
     // The oldest menu of that name (a Hot tab copy comes later).
@@ -2019,13 +2021,15 @@ describe("regressions", () => {
       200
     );
 
-    // "Simpan Takaran Standar" at Catat Masak: new takaran and porsi, no stock moved.
+    // "Simpan Takaran Standar" at Catat Masak (the recipe's blueprint): new
+    // takaran and porsi, no stock moved.
     const standard = (as, body) => request("PUT", `/api/stock-item/semi/${sambal.id}/standard`, { as, body });
-    const before = [await rawRow(cabeId), await rawRow(minyakId)];
-    const savedDefault = await standard("cashier", {
-      items: [{ stockItemId: cabeId, quantity: 300 }, { stockItemId: minyakId, quantity: 50 }],
-      portionQuantity: 25,
+    const takaran = (cabe, minyak, portionQuantity) => ({
+      items: [{ stockItemId: cabeId, quantity: cabe }, { stockItemId: minyakId, quantity: minyak }].filter((used) => used.quantity),
+      portionQuantity,
     });
+    const before = [await rawRow(cabeId), await rawRow(minyakId)];
+    const savedDefault = await standard("cashier", takaran(300, 50, 25));
     assert.equal(savedDefault.status, 200, JSON.stringify(savedDefault.body));
     // 20 cooked portions in stock keep their cooking's COGS (725).
     assert.equal(
@@ -2075,10 +2079,7 @@ describe("regressions", () => {
 
     // No portions left: Simpan Takaran Standar sets the COGS at once,
     // (300 x 50 + 50 x 20) / 25 = 640, and a menu's HPP follows.
-    const atZero = await standard("cashier", {
-      items: [{ stockItemId: cabeId, quantity: 300 }, { stockItemId: minyakId, quantity: 50 }],
-      portionQuantity: 25,
-    });
+    const atZero = await standard("cashier", takaran(300, 50, 25));
     assert.equal(atZero.body.message, "Takaran standar Sambal Minus disimpan. COGS jadi Rp 640 / porsi.");
     assert.equal(atZero.body.data.averageCost, 640);
     const [[category]] = await db.query("SELECT id FROM categories WHERE is_bundle = FALSE ORDER BY id LIMIT 1");
@@ -2094,7 +2095,27 @@ describe("regressions", () => {
     await request("PATCH", `/api/stock-item/${cabeId}/cogs`, { as: "admin", body: { averageCost: 60 } });
     assert.equal(Number((await db.query("SELECT unit_cost FROM stock_semi_items WHERE id = ?", [sambal.id]))[0][0].unit_cost), 760);
     assert.equal(await hppOf(), 1520);
+    // A new takaran moves them too: (300 x 60 + 100 x 20) / 20 = 1.000.
+    await standard("cashier", takaran(300, 100, 20));
+    assert.equal(await hppOf(), 2000);
     assert.equal((await request("DELETE", `/api/menu-item/${menu.body.data.id}`, { as: "admin" })).status, 200);
+
+    // A bahan left out of the takaran stays out: a cooking does not fill it.
+    assert.deepEqual((await standard("cashier", takaran(300, 0, 25))).body.data.components.map((c) => c.quantity), [300, 0]);
+    const withMinyak = await request("POST", `/api/stock-item/semi/${sambal.id}/productions`, {
+      as: "cashier",
+      body: { items: [{ stockItemId: cabeId, quantity: 120 }, { stockItemId: minyakId, quantity: 50 }], portionQuantity: 10 },
+    });
+    assert.equal(withMinyak.status, 201, JSON.stringify(withMinyak.body));
+    assert.deepEqual(
+      [withMinyak.body.data.components.map((c) => c.quantity), withMinyak.body.data.defaultPortions],
+      [[300, 0], 25]
+    );
+    const [[lastCooking]] = await db.query(
+      "SELECT id FROM stock_semi_item_productions WHERE semi_item_id = ? ORDER BY id DESC LIMIT 1",
+      [sambal.id]
+    );
+    assert.equal((await request("DELETE", `/api/stock-item/semi/productions/${lastCooking.id}`, { as: "admin" })).status, 200);
 
     // Leave the lists as the next tests expect them.
     assert.equal((await request("DELETE", `/api/stock-item/semi/${sambal.id}`, { as: "admin" })).status, 200);
@@ -2134,28 +2155,33 @@ describe("regressions", () => {
     const semiStock = async (id) =>
       Number((await db.query("SELECT stock FROM stock_semi_items WHERE id = ?", [id]))[0][0].stock);
 
-    // Pengganti is set once on the bahan olahan, by an admin.
-    const substitutes = (as, body) =>
-      request("PUT", `/api/stock-item/semi/${putih.id}/substitutes`, { as, body: { substitutes: body } });
-    assert.equal((await substitutes("cashier", [{ semiItemId: jeruk.id, extraPrice: 2000 }])).status, 403);
-    assert.equal((await substitutes("admin", [{ semiItemId: putih.id, extraPrice: 0 }])).status, 400);
-    assert.equal((await substitutes("admin", [{ semiItemId: 999999, extraPrice: 0 }])).status, 400);
-    const saved = await substitutes("admin", [{ semiItemId: jeruk.id, extraPrice: 2000 }]);
-    assert.equal(saved.status, 200, JSON.stringify(saved.body));
-    assert.deepEqual(saved.body.data.substitutes, [
-      { semiItemId: jeruk.id, name: "Nasi Daun Jeruk Pengganti", extraPrice: 2000 },
-    ]);
-
-    // Every menu with Nasi Putih offers it, with its extra price and HPP.
+    // Each menu sets the Pilihan of its bahan olahan line in Komposisi Bahan:
+    // another active bahan olahan (never the line's own) and its extra price.
     const [[category]] = await db.query("SELECT id FROM categories WHERE is_bundle = FALSE ORDER BY id LIMIT 1");
+    const menuBody = (substitutes) => ({
+      categoryId: category.id,
+      name: "Rice Bowl Pengganti",
+      price: 25000,
+      ingredients: [{ semiItemId: putih.id, quantity: 1, substitutes }],
+    });
+    const missing = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: menuBody([{ semiItemId: 999999, extraPrice: 0 }]),
+    });
+    assert.equal(missing.status, 400);
+    assert.equal(missing.body.message, "Ada pilihan bahan olahan yang tidak ditemukan. Muat ulang daftar bahan olahan.");
     const menu = await request("POST", "/api/menu-item", {
       as: "admin",
-      body: { categoryId: category.id, name: "Rice Bowl Pengganti", price: 25000, ingredients: [{ semiItemId: putih.id, quantity: 1 }] },
+      body: menuBody([{ semiItemId: putih.id, extraPrice: 0 }, { semiItemId: jeruk.id, extraPrice: 2000 }]),
     });
     assert.equal(menu.status, 201, JSON.stringify(menu.body));
     const menuItemId = menu.body.data.id;
     const listed = (await request("GET", "/api/menu-item", { as: "cashier" })).body.data.find((item) => item.id === menuItemId);
     assert.equal(listed.hppCost, 1000);
+    // The form gets them back as it sends them.
+    assert.deepEqual(listed.ingredients.find((line) => line.semiItemId === putih.id).substitutes, [
+      { semiItemId: jeruk.id, name: "Nasi Daun Jeruk Pengganti", extraPrice: 2000 },
+    ]);
     assert.deepEqual(listed.ingredientChoices, [{
       semiItemId: putih.id,
       name: "Nasi Putih Pengganti",
@@ -2226,8 +2252,9 @@ describe("regressions", () => {
     assert.equal((await request("DELETE", `/api/order/${swapped.body.data.id}`, { as: "admin" })).status, 200);
     assert.deepEqual([await semiStock(putih.id), await semiStock(jeruk.id)], [9, 10]);
 
-    // Removing the pengganti removes the choice from the menu.
-    assert.equal((await substitutes("admin", [])).status, 200);
+    // Removing the Pilihan removes the choice from the menu.
+    const removed = await request("PUT", `/api/menu-item/${menuItemId}`, { as: "admin", body: menuBody([]) });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
     const unlisted = (await request("GET", "/api/menu-item", { as: "cashier" })).body.data.find((entry) => entry.id === menuItemId);
     assert.deepEqual(unlisted.ingredientChoices, []);
 

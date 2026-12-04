@@ -6,7 +6,12 @@ const {
   toPriceRow,
 } = require("./menu.options");
 const { findRecipeLines } = require("./menu.recipeLines");
-const { buildIngredientChoices, findSubstituteRows } = require("./menu.ingredientSwaps");
+const {
+  buildIngredientChoices,
+  findSubstituteRows,
+  ingredientSubstitutes,
+  replaceMenuSubstitutes,
+} = require("./menu.ingredientSwaps");
 const { bestSellerGroupOf } = require("../categories/bestSeller");
 
 const toNullableNumber = (value) =>
@@ -174,9 +179,7 @@ const attachRecipes = async (menuItems) => {
 
   const ids = menuItems.map((item) => item.id);
   const ingredientRows = await findRecipeLines(pool, ids);
-  const substituteRows = await findSubstituteRows(pool, [
-    ...new Set(ingredientRows.filter((row) => row.kind === "semi").map((row) => row.semi_item_id)),
-  ]);
+  const substituteRows = await findSubstituteRows(pool, ids);
 
   const ingredientsByMenuItemId = new Map();
 
@@ -196,6 +199,8 @@ const attachRecipes = async (menuItems) => {
       quantity: Number(row.quantity),
       unit: row.unit,
       note: row.note || "",
+      // Pilihan of a bahan olahan line in this menu (Komposisi Bahan).
+      ...(row.kind === "semi" && { substitutes: ingredientSubstitutes(row, substituteRows) }),
     });
   }
 
@@ -260,7 +265,8 @@ const setDiscountPercent = (connection, menuItemId, discountPercent) =>
     menuItemId,
   ]);
 
-// Replaces the price row; recipe rows only when an ingredients array is supplied.
+// Replaces the price row; recipe rows (with the Pilihan of their bahan
+// olahan) only when an ingredients array is supplied.
 const replacePriceAndRecipe = async (
   connection,
   menuItemId,
@@ -332,6 +338,7 @@ const replacePriceAndRecipe = async (
       ]
     );
   }
+  await replaceMenuSubstitutes(connection, menuItemId, semiRows);
 };
 
 const findAll = async ({ includeUnavailable = false } = {}) => {

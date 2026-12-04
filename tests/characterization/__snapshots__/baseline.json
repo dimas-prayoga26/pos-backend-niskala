@@ -38362,6 +38362,10 @@
      }
     ]
    },
+   "menu_item_semi_substitutes": {
+    "ddl": "CREATE TABLE `menu_item_semi_substitutes` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `menu_item_id` int unsigned NOT NULL,\n  `semi_item_id` int unsigned NOT NULL,\n  `substitute_semi_item_id` int unsigned NOT NULL,\n  `extra_price` int NOT NULL DEFAULT '0',\n  `sort_order` int NOT NULL DEFAULT '0',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_menu_item_semi_substitutes` (`menu_item_id`,`semi_item_id`,`substitute_semi_item_id`),\n  KEY `idx_menu_item_semi_substitutes_semi` (`semi_item_id`),\n  KEY `idx_menu_item_semi_substitutes_substitute` (`substitute_semi_item_id`),\n  CONSTRAINT `fk_menu_item_semi_substitutes_menu` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `fk_menu_item_semi_substitutes_semi` FOREIGN KEY (`semi_item_id`) REFERENCES `stock_semi_items` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `fk_menu_item_semi_substitutes_substitute` FOREIGN KEY (`substitute_semi_item_id`) REFERENCES `stock_semi_items` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "rows": []
+   },
    "menu_items": {
     "ddl": "CREATE TABLE `menu_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `category_id` int unsigned NOT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` text COLLATE utf8mb4_unicode_ci,\n  `include_online_platform` tinyint(1) NOT NULL DEFAULT '0',\n  `image_path` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `is_available` tinyint(1) NOT NULL DEFAULT '1',\n  `is_loyalty_promo` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_menu_items_category_id` (`category_id`),\n  CONSTRAINT `fk_menu_items_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
@@ -43189,6 +43193,10 @@
      },
      {
       "name": "cogs-sheet-2026-11",
+      "ran_at": "<now>"
+     },
+     {
+      "name": "menu_semi_substitutes_from_semi_rules",
       "ran_at": "<now>"
      }
     ]
@@ -49062,6 +49070,10 @@
      }
     ]
    },
+   "menu_item_semi_substitutes": {
+    "ddl": "CREATE TABLE `menu_item_semi_substitutes` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `menu_item_id` int unsigned NOT NULL,\n  `semi_item_id` int unsigned NOT NULL,\n  `substitute_semi_item_id` int unsigned NOT NULL,\n  `extra_price` int NOT NULL DEFAULT '0',\n  `sort_order` int NOT NULL DEFAULT '0',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_menu_item_semi_substitutes` (`menu_item_id`,`semi_item_id`,`substitute_semi_item_id`),\n  KEY `idx_menu_item_semi_substitutes_semi` (`semi_item_id`),\n  KEY `idx_menu_item_semi_substitutes_substitute` (`substitute_semi_item_id`),\n  CONSTRAINT `fk_menu_item_semi_substitutes_menu` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `fk_menu_item_semi_substitutes_semi` FOREIGN KEY (`semi_item_id`) REFERENCES `stock_semi_items` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `fk_menu_item_semi_substitutes_substitute` FOREIGN KEY (`substitute_semi_item_id`) REFERENCES `stock_semi_items` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "rows": []
+   },
    "menu_items": {
     "ddl": "CREATE TABLE `menu_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `category_id` int unsigned NOT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` text COLLATE utf8mb4_unicode_ci,\n  `include_online_platform` tinyint(1) NOT NULL DEFAULT '0',\n  `image_path` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `is_available` tinyint(1) NOT NULL DEFAULT '1',\n  `is_loyalty_promo` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_menu_items_category_id` (`category_id`),\n  CONSTRAINT `fk_menu_items_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
@@ -53889,6 +53901,10 @@
      },
      {
       "name": "cogs-sheet-2026-11",
+      "ran_at": "<now>"
+     },
+     {
+      "name": "menu_semi_substitutes_from_semi_rules",
       "ran_at": "<now>"
      }
     ]
