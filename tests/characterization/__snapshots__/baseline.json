@@ -20112,6 +20112,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 40000,
+       "note": "tanpa gula",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -20131,13 +20132,14 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 17000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
       }
      ],
      "paymentMethod": "Cash",
-     "note": "tanpa gula",
+     "note": "",
      "cateringDetails": null,
      "createdAt": "<ts>",
      "updatedAt": "<ts>"
@@ -20216,6 +20218,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 20000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -20335,6 +20338,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 30000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -22406,6 +22410,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 30000,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -22458,6 +22463,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 20000,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -22510,6 +22516,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 40000,
+        "note": "tanpa gula",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -22529,13 +22536,14 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 17000,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
        }
       ],
       "paymentMethod": "Cash",
-      "note": "tanpa gula",
+      "note": "",
       "cateringDetails": null,
       "createdAt": "<ts>",
       "updatedAt": "<ts>"
@@ -22597,6 +22605,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 40000,
+       "note": "tanpa gula",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -22616,13 +22625,14 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 17000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
       }
      ],
      "paymentMethod": "Cash",
-     "note": "tanpa gula",
+     "note": "",
      "cateringDetails": null,
      "createdAt": "<ts>",
      "updatedAt": "<ts>"
@@ -22752,6 +22762,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 40000,
+       "note": "tanpa gula",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -22771,13 +22782,14 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 17000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
       }
      ],
      "paymentMethod": "Cash",
-     "note": "tanpa gula",
+     "note": "",
      "cateringDetails": null,
      "createdAt": "<ts>",
      "updatedAt": "<ts>"
@@ -23264,6 +23276,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 20000,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -25035,6 +25048,7 @@
        "discountPercent": 0,
        "discountAmount": 0,
        "price": 1,
+       "note": "",
        "addOns": [],
        "bundleChoices": [],
        "ingredientSwaps": []
@@ -33701,6 +33715,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 1,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -33869,6 +33884,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 20000,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -33921,6 +33937,7 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 40000,
+        "note": "tanpa gula",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
@@ -33940,13 +33957,14 @@
         "discountPercent": 0,
         "discountAmount": 0,
         "price": 17000,
+        "note": "",
         "addOns": [],
         "bundleChoices": [],
         "ingredientSwaps": []
        }
       ],
       "paymentMethod": "Cash",
-      "note": "tanpa gula",
+      "note": "",
       "cateringDetails": null,
       "createdAt": "<ts>",
       "updatedAt": "<ts>"
@@ -39568,7 +39586,7 @@
     "rows": []
    },
    "order_items": {
-    "ddl": "CREATE TABLE `order_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `item_key` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `menu_item_id` int unsigned DEFAULT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `quantity` int NOT NULL,\n  `price_per_quantity` decimal(12,2) NOT NULL,\n  `hpp_cost` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `discount_percent` decimal(5,2) NOT NULL DEFAULT '0.00',\n  `discount_amount` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `price` decimal(12,2) NOT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_order_items_order_id` (`order_id`),\n  KEY `idx_order_items_menu_item_id` (`menu_item_id`),\n  CONSTRAINT `fk_order_items_menu_item` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `order_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `item_key` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `menu_item_id` int unsigned DEFAULT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `quantity` int NOT NULL,\n  `price_per_quantity` decimal(12,2) NOT NULL,\n  `hpp_cost` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `discount_percent` decimal(5,2) NOT NULL DEFAULT '0.00',\n  `discount_amount` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `price` decimal(12,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_order_items_order_id` (`order_id`),\n  KEY `idx_order_items_menu_item_id` (`menu_item_id`),\n  CONSTRAINT `fk_order_items_menu_item` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -39583,6 +39601,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "40000.00",
+      "note": "tanpa gula",
       "created_at": "<ts>"
      },
      {
@@ -39598,6 +39617,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "17000.00",
+      "note": null,
       "created_at": "<ts>"
      },
      {
@@ -39613,6 +39633,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "20000.00",
+      "note": null,
       "created_at": "<ts>"
      },
      {
@@ -39628,6 +39649,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "1.00",
+      "note": null,
       "created_at": "<ts>"
      }
     ]
@@ -39664,7 +39686,7 @@
       "tax": "5700.00",
       "total_with_tax": "62700.00",
       "payment_method": "Cash",
-      "note": "tanpa gula",
+      "note": null,
       "created_at": "<ts>",
       "updated_at": "<ts>"
      },
@@ -50276,7 +50298,7 @@
     "rows": []
    },
    "order_items": {
-    "ddl": "CREATE TABLE `order_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `item_key` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `menu_item_id` int unsigned DEFAULT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `quantity` int NOT NULL,\n  `price_per_quantity` decimal(12,2) NOT NULL,\n  `hpp_cost` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `discount_percent` decimal(5,2) NOT NULL DEFAULT '0.00',\n  `discount_amount` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `price` decimal(12,2) NOT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_order_items_order_id` (`order_id`),\n  KEY `idx_order_items_menu_item_id` (`menu_item_id`),\n  CONSTRAINT `fk_order_items_menu_item` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `order_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `item_key` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `menu_item_id` int unsigned DEFAULT NULL,\n  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `quantity` int NOT NULL,\n  `price_per_quantity` decimal(12,2) NOT NULL,\n  `hpp_cost` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `discount_percent` decimal(5,2) NOT NULL DEFAULT '0.00',\n  `discount_amount` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `price` decimal(12,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_order_items_order_id` (`order_id`),\n  KEY `idx_order_items_menu_item_id` (`menu_item_id`),\n  CONSTRAINT `fk_order_items_menu_item` FOREIGN KEY (`menu_item_id`) REFERENCES `menu_items` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_items_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -50291,6 +50313,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "40000.00",
+      "note": "tanpa gula",
       "created_at": "<ts>"
      },
      {
@@ -50306,6 +50329,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "17000.00",
+      "note": null,
       "created_at": "<ts>"
      },
      {
@@ -50321,6 +50345,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "20000.00",
+      "note": null,
       "created_at": "<ts>"
      },
      {
@@ -50336,6 +50361,7 @@
       "discount_percent": "0.00",
       "discount_amount": "0.00",
       "price": "1.00",
+      "note": null,
       "created_at": "<ts>"
      }
     ]
@@ -50372,7 +50398,7 @@
       "tax": "5700.00",
       "total_with_tax": "62700.00",
       "payment_method": "Cash",
-      "note": "tanpa gula",
+      "note": null,
       "created_at": "<ts>",
       "updated_at": "<ts>"
      },

@@ -622,6 +622,58 @@ describe("regressions", () => {
     );
   });
 
+  it("keeps a catatan on each menu ordered, not on the whole nota", async () => {
+    const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
+    const menu = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Es Teh Catatan", price: 8000 },
+    });
+    const menuItemId = menu.body.data.id;
+    const line = (overrides) => ({
+      id: `${category.id}-${menuItemId}`,
+      sourceMenuItemId: menuItemId,
+      name: "Es Teh Catatan",
+      quantity: 1,
+      pricePerQuantity: 8000,
+      price: 8000,
+      ...overrides,
+    });
+
+    const order = await request("POST", "/api/order", {
+      as: "cashier",
+      body: {
+        customerDetails: { name: "Catatan" },
+        orderType: "Offline",
+        orderStatus: "In Progress",
+        bills: { total: 24000, tax: 0, totalWithTax: 24000 },
+        items: [
+          line({ quantity: 2, price: 16000, note: "  less sugar  " }),
+          line({ id: `${category.id}-${menuItemId}~2`, note: "x".repeat(300) }),
+          line({ id: `${category.id}-${menuItemId}~3`, note: "   " }),
+        ],
+        paymentMethod: "Cash",
+        // An old frontend's note for the whole nota is no longer kept.
+        note: "catatan nota lama",
+        allowNegativeStock: true,
+      },
+    });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.deepEqual(
+      order.body.data.items.map((item) => item.note),
+      ["less sugar", "x".repeat(255), ""]
+    );
+    const [rows] = await db.query("SELECT note FROM order_items WHERE order_id = ? ORDER BY id", [order.body.data.id]);
+    assert.deepEqual(rows.map((row) => row.note), ["less sugar", "x".repeat(255), null]);
+    const [[saved]] = await db.query("SELECT note FROM orders WHERE id = ?", [order.body.data.id]);
+    assert.equal(saved.note, null);
+
+    // The catatan survive a restart: boot no longer drops order_items.note.
+    await restartServer();
+    const reloaded = await request("GET", `/api/order/${order.body.data.id}`, { as: "cashier" });
+    assert.equal(reloaded.body.data.items[0].note, "less sugar");
+    assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
+  });
+
   it("lets only an admin make, change and delete accounts, keeping one admin", async () => {
     const body = { name: "Kasir Baru", phone: "0813", email: "baru@regression.test", password: "secret-pass", role: "cashier" };
     // Nobody logged in, or a cashier, makes no account (anyone could make an admin).

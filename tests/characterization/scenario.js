@@ -347,7 +347,8 @@ module.exports = async function scenario(api) {
       orderStatus: "In Progress",
       bills: { total: 57000, tax: 5700, totalWithTax: 62700 },
       items: [
-        baseItem(),
+        // Catatan per menu ordered (order_items.note).
+        baseItem({ note: "  tanpa gula " }),
         {
           id: `${categoryId}-${singleId}`,
           sourceMenuItemId: singleId,
@@ -358,7 +359,6 @@ module.exports = async function scenario(api) {
         },
       ],
       paymentMethod: "Cash",
-      note: "tanpa gula",
     },
   });
   const offlineId = offline.body?.data?.id;

@@ -116,6 +116,7 @@ const mapItem = (row, hppOlahan = 0) => ({
   discountPercent: Number(row.discount_percent || 0),
   discountAmount: Number(row.discount_amount || 0),
   price: Number(row.price),
+  note: row.note || "",
   addOns: row.addOns || [],
   // Menus picked for a package's choices, per package.
   bundleChoices: row.bundleChoices || [],
@@ -283,18 +284,19 @@ const insertOrder = async (
     orderDate,
     bills,
     paymentMethod,
-    note,
   }
 ) => {
   const orderDateExpression = orderDate
     ? "TIMESTAMP(?, CURRENT_TIME())"
     : "CURRENT_TIMESTAMP";
   const orderDateParams = orderDate ? [orderDate] : [];
+  // Catatan now goes on each menu (order_items.note); orders.note only holds
+  // the notes of orders made before.
   const [result] = await connection.query(
     `INSERT INTO orders
       (customer_name, customer_phone, order_type, order_status, order_date, total, online_order_charge, tax, total_with_tax,
-       payment_method, note)
-     VALUES (?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?, ?, ?)`,
+       payment_method)
+     VALUES (?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?, ?)`,
     [
       customerName,
       customerPhone || null,
@@ -306,7 +308,6 @@ const insertOrder = async (
       bills.tax,
       bills.totalWithTax,
       paymentMethod,
-      note || null,
     ]
   );
 
@@ -384,13 +385,16 @@ const resolveLineDiscount = (item, freePromoValue = 0) => {
   };
 };
 
+// Catatan of one menu ordered (order_items.note is VARCHAR(255)).
+const toItemNote = (value) => String(value ?? "").trim().slice(0, 255) || null;
+
 const insertOrderItem = async (connection, orderId, { item, menuItemSnapshot }) => {
   const discount = resolveLineDiscount(item, menuItemSnapshot.freePromoValue);
   const [result] = await connection.query(
     `INSERT INTO order_items
       (order_id, item_key, menu_item_id, name, variant, quantity,
-       price_per_quantity, hpp_cost, discount_percent, discount_amount, price)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       price_per_quantity, hpp_cost, discount_percent, discount_amount, price, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       orderId,
       item.id || null,
@@ -403,6 +407,7 @@ const insertOrderItem = async (connection, orderId, { item, menuItemSnapshot }) 
       discount.percent,
       discount.amount,
       item.price,
+      toItemNote(item.note),
     ]
   );
 

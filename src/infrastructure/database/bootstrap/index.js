@@ -397,6 +397,7 @@ const connectDB = async () => {
       discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
       discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
       price DECIMAL(12,2) NOT NULL,
+      note VARCHAR(255) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_order_items_order_id (order_id),
       INDEX idx_order_items_menu_item_id (menu_item_id),
@@ -414,6 +415,9 @@ const connectDB = async () => {
   // Line discount (e.g. a free item for a Google Maps review).
   await runSafeMigration("ALTER TABLE order_items ADD COLUMN discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0 AFTER hpp_cost");
   await runSafeMigration("ALTER TABLE order_items ADD COLUMN discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER discount_percent");
+  // Catatan per menu ordered (less sugar, tanpa es); orders.note is the old
+  // note for the whole nota, kept for the orders made before.
+  await runSafeMigration("ALTER TABLE order_items ADD COLUMN note VARCHAR(255) NULL AFTER price");
   await runSafeMigration("CREATE INDEX idx_order_items_menu_item_id ON order_items (menu_item_id)");
   await runSafeMigration(`
     UPDATE order_items oi
@@ -493,7 +497,6 @@ const connectDB = async () => {
   await runSafeMigration("DROP TABLE IF EXISTS add_ons");
 
   await runSafeMigration("ALTER TABLE order_items DROP COLUMN addons");
-  await runSafeMigration("ALTER TABLE order_items DROP COLUMN note");
   await runSafeMigration("DROP TABLE IF EXISTS restaurant_tables");
 
   await runSafeMigration("DROP TABLE IF EXISTS payments");

@@ -72,7 +72,6 @@ const create = async (requestedOrder) => {
       paymentMethod,
       cateringDetails,
       allowNegativeStock = false,
-      note = "",
     } = orderData;
     // Only online orders may be booked on another day; others use "now".
     const effectiveOrderDate =
@@ -136,7 +135,6 @@ const create = async (requestedOrder) => {
       orderDate: effectiveOrderDate,
       bills,
       paymentMethod,
-      note,
     });
 
     const orderCode = await createMonthlyOrderCode(connection, orderId);
