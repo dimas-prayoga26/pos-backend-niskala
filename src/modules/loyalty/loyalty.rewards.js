@@ -2,7 +2,8 @@
 // Promo menu set as Promo loyalty (menu_items.is_loyalty_promo), a free promo
 // whose choice the cashier picks (the coffee, the rice bowl) like any promo
 // package. Which reward a promo menu is for is set in the loyalty app
-// (Program Promo: the reward's promo_menu_item_id). It is
+// (Program Promo: the reward's promo_menu_item_id, kept per outlet since
+// every outlet has its own menus). It is
 // checked with the loyalty app before the order is saved, made free, and
 // redeemed (linked to the order and the promo menu) right after.
 const createHttpError = require("http-errors");
@@ -26,11 +27,13 @@ const findRewardMenus = async (menuItemIds) => {
 };
 
 // Program Promo links a reward to a menu only if it is a Promo loyalty menu.
+// Answers the menu ({ name }).
 const assertLoyaltyPromoMenu = async (menuItemId, deps = { findRewardMenus }) => {
   const menus = await deps.findRewardMenus([Number(menuItemId)]);
   if (!menus.has(Number(menuItemId))) {
     throw refuse(400, "Pilih menu PROMO yang jenisnya Promo loyalty.");
   }
+  return menus.get(Number(menuItemId));
 };
 
 const defaultDeps = {
@@ -43,6 +46,10 @@ function refuse(status, message) {
   return createHttpError(status, message);
 }
 const wholeQuantity = (item) => Math.max(Math.trunc(Number(item.quantity) || 0), 1);
+// A ready reward by its id; by its stamp when loyalty sends no id. After a
+// rule change a card started before keeps its old rewards, so two ready
+// rewards may share a stamp: the id tells them apart.
+const rewardKeyOf = (reward) => (Number(reward.id) ? `id:${Number(reward.id)}` : `stamps:${Number(reward.stamps)}`);
 
 // Before the order is saved. A line is a reward when its menu is a Promo
 // loyalty menu in the database, whatever the client says; it counts for the
@@ -90,19 +97,23 @@ const prepareRewardOrder = async (orderData, deps = defaultDeps) => {
     const menu = rewardMenuOf(item);
     const menuItemId = Number(getSourceMenuItemId(item));
     const quantity = wholeQuantity(item);
-    const leftOf = (reward) => (Number(reward.count) || 0) - (claimedPerReward.get(Number(reward.stamps)) || 0);
+    const leftOf = (reward) => (Number(reward.count) || 0) - (claimedPerReward.get(rewardKeyOf(reward)) || 0);
     // The ready rewards linked to this promo menu; the one the cashier
-    // tapped Tukar for first.
+    // tapped Tukar for first: by its id, or by its stamp (an older screen,
+    // or a loyalty app without reward ids).
     const linked = readyRewards.filter((reward) => Number(reward.promo_menu_item_id) === menuItemId);
+    const wantedId = Number(item.loyaltyReward?.id) || null;
     const reward =
+      (wantedId && linked.find((candidate) => Number(candidate.id) === wantedId && leftOf(candidate) >= quantity)) ||
       linked.find((candidate) => Number(candidate.stamps) === Number(item.loyaltyReward?.stamps) && leftOf(candidate) >= quantity) ||
       linked.find((candidate) => leftOf(candidate) >= quantity);
 
     if (!reward) {
       throw refuse(422, `${item.loyaltyReward?.label || menu.name} belum bisa ditukar.`);
     }
-    claimedPerReward.set(Number(reward.stamps), (claimedPerReward.get(Number(reward.stamps)) || 0) + quantity);
+    claimedPerReward.set(rewardKeyOf(reward), (claimedPerReward.get(rewardKeyOf(reward)) || 0) + quantity);
     claims.push({
+      rewardId: Number(reward.id) || null,
       stamps: Number(reward.stamps),
       label: reward.label,
       quantity,
@@ -134,9 +145,10 @@ const givenNameOf = (order, claim) => {
 };
 
 // After the order is saved: one redemption per reward given, linked to the
-// order and the promo menu. The order stands either way; a refusal here
-// (another cashier just took the same reward) is reported back and logged.
-const redeemClaims = async (order, claims, cashierId, deps = defaultDeps) => {
+// order (id and code) and the promo menu. The order stands either way; a
+// refusal here (another cashier just took the same reward) is reported back
+// and logged. cashier: { id, name } of the signed-in POS user.
+const redeemClaims = async (order, claims, cashier, deps = defaultDeps) => {
   const phone = String(order?.customerDetails?.phone || "").trim();
   const redeemed = [];
   const warnings = [];
@@ -147,9 +159,12 @@ const redeemClaims = async (order, claims, cashierId, deps = defaultDeps) => {
       try {
         await deps.redeemReward({
           phone,
+          rewardId: claim.rewardId || null,
           rewardStamps: claim.stamps,
-          cashierId,
+          cashierId: cashier?.id ?? null,
+          cashierName: cashier?.name || null,
           orderId: order.id,
+          orderCode: order.orderCode || null,
           menuItemId: claim.menuItemId,
           menuName,
         });

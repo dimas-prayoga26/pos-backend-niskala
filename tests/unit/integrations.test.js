@@ -149,6 +149,13 @@ describe("API Management: loyalty", () => {
       ["GET", "/program", { apiUrl: "https://typed.test/api/pos", apiToken: "saved-key-1234" }],
     ]);
 
+    // Each outlet has its own key: the outlet loyalty knows it by is said.
+    const outletRequest = async () => ({ data: { name: "Stamp Card", outlet: { code: "VOKASI", name: "Outlet Vokasi" } } });
+    assert.deepEqual(await integrations.test("loyalty", {}, { request: outletRequest }), {
+      ok: true,
+      message: "Tersambung: Stamp Card · Outlet Vokasi.",
+    });
+
     const failing = async () => {
       throw new Error("Loyalty membalas 401.");
     };

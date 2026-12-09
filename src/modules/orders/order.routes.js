@@ -11,6 +11,7 @@ const {
   getOrderById,
   getOrderItemCosts,
   getOrders,
+  markStickersPrinted,
   updateCateringPaymentStatus,
   updateOrder,
 } = require("./order.controller");
@@ -32,6 +33,9 @@ router.get("/customer-suggestions", authenticate, customerLookupAccess, getCusto
 // Thermal print documents are fetched by the RawBT app without a session.
 router.post("/:id/thermal-print-url", authenticate, validId, createThermalPrintUrl);
 router.get("/:id/thermal-print/:token", validId, getThermalPrintDocument);
+
+// Stiker cup: the device at the barista's printer marks what it printed.
+router.patch("/:id/stickers-printed", authenticate, validId, markStickersPrinted);
 
 router.put(
   "/:id/catering-payment",

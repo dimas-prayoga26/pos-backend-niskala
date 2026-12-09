@@ -55,6 +55,9 @@ const config = Object.freeze({
         apiUrl: (process.env.LOYALTY_API_URL || "").trim().replace(/\/+$/, ""),
         apiToken: process.env.LOYALTY_API_TOKEN || "",
         timeoutMs: numberFromEnv("LOYALTY_TIMEOUT_MS", 3000),
+        // Orders loyalty missed (it was down) are sent again for this many
+        // days back (modules/loyalty/loyalty.sync); 0: never sent again.
+        syncDays: numberFromEnv("LOYALTY_SYNC_DAYS", 2),
     }),
     // External read-only API (/api/public/*), open to any website.
     publicApi: Object.freeze({

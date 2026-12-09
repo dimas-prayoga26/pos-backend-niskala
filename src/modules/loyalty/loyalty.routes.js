@@ -4,6 +4,7 @@ const { requireRole } = require("../../shared/middleware/authorize");
 const { requireNumericId } = require("../../shared/middleware/validateParams");
 const {
   addReward,
+  deleteReward,
   getCustomer,
   getProgram,
   getVoucher,
@@ -49,10 +50,13 @@ router.post(
   redeemReward
 );
 
-// Program Promo: the stamp card on/off and its rewards.
+// Program Promo: the stamp card on/off, its rules and its rewards. Admins
+// only; all but each reward's menu is changed by the HQ outlet only, which
+// the loyalty app checks (403 not_hq).
 router.get("/program", authenticate, getProgram);
 router.put("/program", authenticate, adminOnly, updateProgram);
 router.post("/rewards", authenticate, adminOnly, addReward);
 router.put("/rewards/:id", authenticate, adminOnly, requireNumericId(), updateReward);
+router.delete("/rewards/:id", authenticate, adminOnly, requireNumericId(), deleteReward);
 
 module.exports = router;

@@ -28,11 +28,12 @@ const addOrder = asyncHandler(async (req, res, next) => {
     action: "stock-deducted-by-order",
     orderId: order.id,
   });
+  // The signed-in cashier (id and name) goes with the reward and the stamp.
   const loyalty = claims.length
-    ? await loyaltyRewards.redeemClaims(order, claims, req.user?._id)
+    ? await loyaltyRewards.redeemClaims(order, claims, loyaltyService.cashierOf(req.user))
     : null;
   // Not awaited: the order is saved whether or not loyalty answers.
-  loyaltyService.stampOrderInBackground(order, req.user?._id);
+  loyaltyService.stampOrderInBackground(order, req.user);
   res.status(201).json({
     success: true,
     message: "Order created!",
@@ -101,6 +102,18 @@ const updateOrder = asyncHandler(async (req, res, next) => {
 
   emitOrderChanged("updated", order.id);
   res.status(200).json({ success: true, message: "Order updated", data: order });
+});
+
+// Stiker cup: the barista's printer printed this order's stickers.
+const markStickersPrinted = asyncHandler(async (req, res, next) => {
+  const order = await orderService.markStickersPrinted(req.params.id);
+
+  if (!order) {
+    return next(createHttpError(404, "Order not found!"));
+  }
+
+  emitOrderChanged("stickers-printed", order.id);
+  res.status(200).json({ success: true, message: "Stiker tercetak", data: order });
 });
 
 const updateCateringPaymentStatus = asyncHandler(async (req, res, next) => {
@@ -174,6 +187,7 @@ module.exports = {
   getOrderById,
   getOrderItemCosts,
   getOrders,
+  markStickersPrinted,
   updateCateringPaymentStatus,
   updateOrder,
 };

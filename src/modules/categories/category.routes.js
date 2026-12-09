@@ -7,6 +7,7 @@ const {
   deleteCategory,
   getCategories,
   updateBestSellerGroups,
+  updateStickerCategories,
   updateCategory,
   updateCategoryPositions,
 } = require("./category.controller");
@@ -21,6 +22,7 @@ router.get("/", authenticate, getCategories);
 router.post("/", authenticate, staffOnly, addCategory);
 router.put("/positions", authenticate, adminOnly, updateCategoryPositions);
 router.put("/best-seller-groups", authenticate, adminOnly, updateBestSellerGroups);
+router.put("/sticker-categories", authenticate, adminOnly, updateStickerCategories);
 router.put("/:id", authenticate, adminOnly, requireNumericId(), updateCategory);
 router.delete("/:id", authenticate, adminOnly, requireNumericId(), deleteCategory);
 

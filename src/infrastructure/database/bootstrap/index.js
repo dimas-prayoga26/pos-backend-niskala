@@ -41,6 +41,7 @@ const { seedCogsMenuFill } = require("./cogsMenuFillSeed");
 const { ensureBundleSchema } = require("./bundleSchema");
 const { ensureIngredientSwapSchema } = require("./ingredientSwapSchema");
 const { ensureApiIntegrationsSchema } = require("./apiIntegrationsSchema");
+const { ensureLoyaltySyncSchema } = require("./loyaltySyncSchema");
 
 const connectDB = async () => {
   await serverPool.query(
@@ -338,6 +339,10 @@ const connectDB = async () => {
   await runSafeMigration("ALTER TABLE orders ADD COLUMN customer_phone VARCHAR(50) NULL AFTER customer_name");
   await runSafeMigration("ALTER TABLE orders ADD COLUMN order_type VARCHAR(50) NOT NULL DEFAULT 'Offline' AFTER customer_phone");
   await runSafeMigration("ALTER TABLE orders ADD COLUMN online_order_charge DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER total");
+  // Stiker cup: Dine In / Take Away of an Offline order (NULL: Online, Crew,
+  // or saved before it was asked), and when its stickers were first printed.
+  await runSafeMigration("ALTER TABLE orders ADD COLUMN service_type VARCHAR(20) NULL AFTER order_type");
+  await runSafeMigration("ALTER TABLE orders ADD COLUMN stickers_printed_at DATETIME NULL AFTER payment_method");
   // guests was never entered in the UI (always 1).
   await runSafeMigration("ALTER TABLE orders DROP COLUMN guests");
   await runSafeMigration("UPDATE orders SET order_type = 'Offline' WHERE order_type = 'Dine In'");
@@ -701,6 +706,9 @@ const bootstrapDatabase = async () => {
   // Best Seller tab of each category (modules/categories/bestSeller): Makanan,
   // Minuman, Snack, '' (not shown) or NULL (not set yet: from its name).
   await runSafeMigration("ALTER TABLE categories ADD COLUMN best_seller_group VARCHAR(20) NULL AFTER is_bundle");
+  // Stiker cup: whether the menus of a category get a sticker each (Pengaturan →
+  // Stiker); NULL until an admin sets it, then drinks from the name.
+  await runSafeMigration("ALTER TABLE categories ADD COLUMN print_sticker BOOLEAN NULL AFTER best_seller_group");
   // Promo loyalty: a Kategori Promo menu given (free) by Tukar for a loyalty
   // reward, never sold from the grid. Which reward uses it is set in the
   // loyalty app (Program Promo). The first time, menus marked
@@ -720,6 +728,8 @@ const bootstrapDatabase = async () => {
   }
   // Pengaturan → API: outside services and their keys (loyalty moved in from .env).
   await ensureApiIntegrationsSchema(pool);
+  // Loyalty stamps: whether loyalty answered for each order (orders.loyalty_synced_at).
+  await ensureLoyaltySyncSchema(pool);
   // Bahan, menus and recipes of the COGS sheet, once per database (add-only).
   await seedCogsSheet();
   // Its menus into the sheet's tabs as categories (Black Coffee ... Roti), once.

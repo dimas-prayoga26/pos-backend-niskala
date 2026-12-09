@@ -56,10 +56,17 @@ const readJson = async (response) => {
   }
 };
 
+// 401/429, and a 403 without a reason: a wrong token or too many calls, a
+// setup problem rather than the cashier's. A 403 with a reason is one of
+// loyalty's rules (only the HQ outlet changes the Stamp Card), for the admin.
+const isSetupProblem = (status, data) => [401, 429].includes(status) || (status === 403 && !data?.reason);
+
 // { status, data } for 2xx; LoyaltyRefusedError for a rule refusal (4xx
-// other than auth); LoyaltyUnavailableError for everything else.
+// other than a setup problem); LoyaltyUnavailableError for everything else.
 // connection: { apiUrl, apiToken } to try instead of the saved one (Tes koneksi).
-const request = async (method, path, body, { fetchImpl = globalThis.fetch, connection } = {}) => {
+// actor: the POS user making a change, for the loyalty dashboard's Log
+// aktivitas (header X-POS-User, URL-encoded).
+const request = async (method, path, body, { fetchImpl = globalThis.fetch, connection, actor } = {}) => {
   const { apiUrl, apiToken } = connection || (await getConnection());
   if (!apiUrl || !apiToken) {
     throw new LoyaltyUnavailableError("Loyalty belum dikonfigurasi.");
@@ -73,6 +80,7 @@ const request = async (method, path, body, { fetchImpl = globalThis.fetch, conne
         Accept: "application/json",
         Authorization: `Bearer ${apiToken}`,
         ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(String(actor || "").trim() ? { "X-POS-User": encodeURIComponent(String(actor).trim().slice(0, 100)) } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(config.loyalty.timeoutMs),
@@ -87,8 +95,7 @@ const request = async (method, path, body, { fetchImpl = globalThis.fetch, conne
     return { status: response.status, data };
   }
 
-  // 401/403: wrong token, a setup problem rather than the cashier's.
-  if (response.status >= 400 && response.status < 500 && ![401, 403, 429].includes(response.status)) {
+  if (response.status >= 400 && response.status < 500 && !isSetupProblem(response.status, data)) {
     throw new LoyaltyRefusedError(response.status, data);
   }
 

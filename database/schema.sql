@@ -647,8 +647,13 @@ CREATE TABLE IF NOT EXISTS orders (
   total_with_tax DECIMAL(12,2) NOT NULL,
   payment_method VARCHAR(50),
   note TEXT NULL,
+  -- When the loyalty app answered for the order's stamp (given, already
+  -- given, or refused by its rules); NULL: asked again every 5 minutes for
+  -- the last LOYALTY_SYNC_DAYS days (modules/loyalty/loyalty.sync).
+  loyalty_synced_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_orders_loyalty_sync (loyalty_synced_at, order_date)
 );
 
 CREATE TABLE IF NOT EXISTS order_platforms (

@@ -177,6 +177,30 @@ const updateBestSellerGroups = asyncHandler(async (req, res) => {
   });
 });
 
+// Pengaturan → Stiker: { categoryIds: [ids] }, the categories whose menus get
+// a cup sticker.
+const parseStickerCategoryIds = (body) => {
+  const input = body?.categoryIds;
+  if (!Array.isArray(input)) throw createHttpError(400, "Kategori stiker harus berupa daftar.");
+  const ids = input.map((value) => {
+    const id = Number(value);
+    if (!Number.isInteger(id) || id <= 0) throw createHttpError(400, "ID kategori tidak valid.");
+    return id;
+  });
+  return [...new Set(ids)];
+};
+
+const updateStickerCategories = asyncHandler(async (req, res) => {
+  const categories = await Category.updateStickerCategories(parseStickerCategoryIds(req.body));
+
+  emitRealtimeEvent("menu:changed", { action: "category-sticker-updated" });
+  res.status(200).json({
+    success: true,
+    message: "Kategori stiker disimpan.",
+    data: categories,
+  });
+});
+
 const deleteCategory = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const bundleNames = await Category.findBundleNamesUsing(id);
@@ -218,6 +242,7 @@ module.exports = {
   deleteCategory,
   getCategories,
   updateBestSellerGroups,
+  updateStickerCategories,
   updateCategory,
   updateCategoryPositions,
 };

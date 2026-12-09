@@ -8,7 +8,7 @@ const {
 } = require("../../src/modules/loyalty/loyalty.rewards");
 
 // Program Promo links stamp 5 to Promo loyalty menu 50 (stamp 10 to 60).
-const DRINK = { stamps: 5, label: "Minuman gratis", count: 1, promo_menu_item_id: 50 };
+const DRINK = { id: 3, stamps: 5, label: "Minuman gratis", count: 1, promo_menu_item_id: 50 };
 // The Promo loyalty menus (menu_items.is_loyalty_promo).
 const REWARD_MENUS = new Map([
   [50, { name: "Loyalty Minuman Gratis" }],
@@ -24,7 +24,7 @@ const rewardLine = (overrides = {}) => ({
   pricePerQuantity: 0,
   price: 0,
   bundleChoices: [{ menuItemId: 11, name: "Americano", quantity: 1 }],
-  loyaltyReward: { stamps: 5, label: "Minuman gratis" },
+  loyaltyReward: { id: 3, stamps: 5, label: "Minuman gratis" },
   ...overrides,
 });
 const order = (items, overrides = {}) => ({
@@ -83,6 +83,7 @@ describe("loyalty rewards in an order", () => {
     assert.equal(orderData.items[1].discountPercent, 100);
     assert.deepEqual(claims, [
       {
+        rewardId: 3,
         stamps: 5,
         label: "Minuman gratis",
         quantity: 1,
@@ -181,6 +182,51 @@ describe("loyalty rewards in an order", () => {
     });
   });
 
+  it("tells two ready rewards on the same stamp apart by their id (a card started before a rule change)", async () => {
+    const BUN = { id: 7, stamps: 5, label: "Roti gratis", count: 1, promo_menu_item_id: 50 };
+    const { deps } = fakeDeps({ customer: { registered: true, ready_rewards: [DRINK, BUN] } });
+
+    const { claims } = await prepareRewardOrder(
+      order([
+        rewardLine({ loyaltyReward: { id: 7, stamps: 5, label: "Roti gratis" } }),
+        rewardLine({ id: "loyalty-5-50-2", loyaltyReward: { id: 3, stamps: 5, label: "Minuman gratis" } }),
+      ]),
+      deps
+    );
+
+    assert.deepEqual(
+      claims.map((claim) => [claim.rewardId, claim.label]),
+      [
+        [7, "Roti gratis"],
+        [3, "Minuman gratis"],
+      ]
+    );
+    // Each once: a third would be more than is ready.
+    await assert.rejects(
+      prepareRewardOrder(
+        order([
+          rewardLine({ loyaltyReward: { id: 7, stamps: 5 } }),
+          rewardLine({ id: "b", loyaltyReward: { id: 7, stamps: 5 } }),
+          rewardLine({ id: "c", loyaltyReward: { id: 7, stamps: 5 } }),
+        ]),
+        deps
+      ),
+      { status: 422 }
+    );
+  });
+
+  it("goes by the stamp when loyalty or an older screen sends no reward id", async () => {
+    const withoutId = fakeDeps({ customer: { registered: true, ready_rewards: [{ ...DRINK, id: undefined }] } });
+    const { claims } = await prepareRewardOrder(order([rewardLine({ loyaltyReward: { stamps: 5 } })]), withoutId.deps);
+    assert.equal(claims[0].rewardId, null);
+    assert.equal(claims[0].stamps, 5);
+
+    // An older screen (no id in the line): the ready reward still has its id.
+    const { deps } = fakeDeps();
+    const fromOldScreen = await prepareRewardOrder(order([rewardLine({ loyaltyReward: { stamps: 5 } })]), deps);
+    assert.equal(fromOldScreen.claims[0].rewardId, 3);
+  });
+
   it("stops the order when loyalty can't be reached, and passes its refusals on", async () => {
     const down = fakeDeps({ lookupError: new LoyaltyUnavailableError("Loyalty tidak dapat dihubungi.") });
     await assert.rejects(prepareRewardOrder(order([rewardLine()]), down.deps), {
@@ -201,21 +247,25 @@ describe("loyalty rewards in an order", () => {
     const { calls, deps } = fakeDeps();
     const saved = {
       id: 88,
+      orderCode: "2612-0042",
       customerDetails: { phone: "1234567890" },
       items: [{ id: "loyalty-5-50-1", bundleChoices: [{ menuItemId: 11, name: "Americano", quantity: 1 }] }],
     };
     const claims = [
-      { stamps: 5, label: "Minuman gratis", quantity: 1, lineId: "loyalty-5-50-1", menuItemId: 50, menuName: "Loyalty Minuman Gratis" },
+      { rewardId: 3, stamps: 5, label: "Minuman gratis", quantity: 1, lineId: "loyalty-5-50-1", menuItemId: 50, menuName: "Loyalty Minuman Gratis" },
     ];
 
-    const result = await redeemClaims(saved, claims, 7, deps);
+    const result = await redeemClaims(saved, claims, { id: 7, name: "Kasir Pagi" }, deps);
 
     assert.deepEqual(calls.redeem, [
       {
         phone: "1234567890",
+        rewardId: 3,
         rewardStamps: 5,
         cashierId: 7,
+        cashierName: "Kasir Pagi",
         orderId: 88,
+        orderCode: "2612-0042",
         menuItemId: 50,
         menuName: "Loyalty Minuman Gratis (Americano)",
       },
@@ -234,7 +284,7 @@ describe("loyalty rewards in an order", () => {
       { stamps: 5, label: "Minuman gratis", quantity: 1, lineId: "x", menuItemId: 50, menuName: "Loyalty Minuman Gratis" },
     ];
 
-    const result = await redeemClaims({ id: 89, customerDetails: { phone: "1234567890" }, items: [] }, claims, 7, deps);
+    const result = await redeemClaims({ id: 89, customerDetails: { phone: "1234567890" }, items: [] }, claims, { id: 7, name: "Kasir Pagi" }, deps);
 
     assert.deepEqual(result.redeemed, []);
     assert.deepEqual(result.warnings, [

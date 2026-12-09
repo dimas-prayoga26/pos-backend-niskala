@@ -105,7 +105,8 @@ const update = async (code, { baseUrl, apiKey, isActive }, userId) => {
 };
 
 // Tes koneksi: the values typed (a key left empty: the saved one) against
-// the loyalty app's GET /program. { ok, message }.
+// the loyalty app's GET /program. { ok, message }. Each outlet has its own
+// key, so the outlet loyalty knows it by is said too.
 const test = async (code, { baseUrl, apiKey } = {}, { request } = {}) => {
   assertCode(code);
   const saved = await repository.findByCode(LOYALTY);
@@ -118,7 +119,8 @@ const test = async (code, { baseUrl, apiKey } = {}, { request } = {}) => {
     const { data } = await (request || client.request)("GET", "/program", undefined, {
       connection: { apiUrl, apiToken },
     });
-    return { ok: true, message: `Tersambung: ${data?.name || "Loyalty"}.` };
+    const outlet = data?.outlet?.name ? ` · ${data.outlet.name}` : "";
+    return { ok: true, message: `Tersambung: ${data?.name || "Loyalty"}${outlet}.` };
   } catch (error) {
     return { ok: false, message: `Tidak tersambung: ${error.message}` };
   }

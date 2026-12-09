@@ -674,6 +674,106 @@ describe("regressions", () => {
     assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
   });
 
+  it("keeps Dine In / Take Away and when the cup stickers were printed", async () => {
+    const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
+    const menu = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Es Kopi Stiker", price: 18000 },
+    });
+    const menuItemId = menu.body.data.id;
+    const orderBody = (overrides) => ({
+      customerDetails: { name: "Stiker" },
+      orderType: "Offline",
+      orderStatus: "In Progress",
+      bills: { total: 18000, tax: 0, totalWithTax: 18000 },
+      items: [
+        {
+          id: `${category.id}-${menuItemId}`,
+          sourceMenuItemId: menuItemId,
+          name: "Es Kopi Stiker",
+          quantity: 1,
+          pricePerQuantity: 18000,
+          price: 18000,
+        },
+      ],
+      paymentMethod: "Cash",
+      allowNegativeStock: true,
+      ...overrides,
+    });
+
+    const refused = await request("POST", "/api/order", { as: "cashier", body: orderBody({ serviceType: "Delivery" }) });
+    assert.equal(refused.status, 400);
+
+    const order = await request("POST", "/api/order", { as: "cashier", body: orderBody({ serviceType: "Take Away" }) });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.data.serviceType, "Take Away");
+    assert.equal(order.body.data.stickersPrintedAt, null);
+    // An order from a frontend that does not ask keeps none.
+    const unasked = await request("POST", "/api/order", { as: "cashier", body: orderBody() });
+    assert.equal(unasked.body.data.serviceType, "");
+
+    const id = order.body.data.id;
+    const printed = await request("PATCH", `/api/order/${id}/stickers-printed`, { as: "cashier" });
+    assert.equal(printed.status, 200, JSON.stringify(printed.body));
+    assert.ok(printed.body.data.stickersPrintedAt);
+    // A reprint keeps the first time.
+    const [[first]] = await db.query("SELECT stickers_printed_at FROM orders WHERE id = ?", [id]);
+    await db.query("UPDATE orders SET stickers_printed_at = '2026-12-01 08:00:00' WHERE id = ?", [id]);
+    await request("PATCH", `/api/order/${id}/stickers-printed`, { as: "cashier" });
+    const [[again]] = await db.query(
+      "SELECT DATE_FORMAT(stickers_printed_at, '%Y-%m-%d %H:%i') AS at FROM orders WHERE id = ?",
+      [id]
+    );
+    assert.ok(first.stickers_printed_at);
+    assert.equal(again.at, "2026-12-01 08:00");
+    assert.equal((await request("PATCH", "/api/order/999999/stickers-printed", { as: "cashier" })).status, 404);
+    assert.equal((await request("PATCH", `/api/order/${id}/stickers-printed`)).status, 401);
+
+    // The columns survive a restart.
+    await restartServer();
+    const reloaded = await request("GET", `/api/order/${id}`, { as: "cashier" });
+    assert.equal(reloaded.body.data.serviceType, "Take Away");
+    for (const orderId of [id, unasked.body.data.id]) {
+      assert.equal((await request("DELETE", `/api/order/${orderId}`, { as: "admin" })).status, 200);
+    }
+  });
+
+  it("lets an admin choose which categories get a cup sticker", async () => {
+    const list = async () => (await request("GET", "/api/category?includeInactive=true", { as: "cashier" })).body.data;
+    const before = await list();
+    // Until it is set, drinks made at the bar get one.
+    const byName = (categories, name) => categories.find((category) => category.name === name);
+    const drink = before.find((category) => category.printSticker);
+    assert.ok(drink, "a drink category gets a sticker by its name");
+
+    const food = before.find((category) => !category.printSticker && !category.isBundle);
+    assert.equal(
+      (await request("PUT", "/api/category/sticker-categories", { as: "cashier", body: { categoryIds: [food.id] } })).status,
+      403
+    );
+    assert.equal(
+      (await request("PUT", "/api/category/sticker-categories", { as: "admin", body: { categoryIds: [999999] } })).status,
+      400
+    );
+    assert.equal(
+      (await request("PUT", "/api/category/sticker-categories", { as: "admin", body: { categoryIds: "1" } })).status,
+      400
+    );
+    const saved = await request("PUT", "/api/category/sticker-categories", {
+      as: "admin",
+      body: { categoryIds: [food.id, food.id] },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(
+      saved.body.data.filter((category) => category.printSticker).map((category) => category.id),
+      [food.id]
+    );
+    assert.equal(byName(await list(), drink.name).printSticker, false);
+
+    // Back to what it was for the tests after this one.
+    await db.query("UPDATE categories SET print_sticker = NULL");
+  });
+
   it("lets only an admin make, change and delete accounts, keeping one admin", async () => {
     const body = { name: "Kasir Baru", phone: "0813", email: "baru@regression.test", password: "secret-pass", role: "cashier" };
     // Nobody logged in, or a cashier, makes no account (anyone could make an admin).
