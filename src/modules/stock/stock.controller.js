@@ -1,10 +1,13 @@
 const createHttpError = require("http-errors");
 const { emitRealtimeEvent } = require("../../infrastructure/realtime/socket");
+const { pool } = require("../../infrastructure/database/pool");
 const asyncHandler = require("../../shared/http/asyncHandler");
 const { isDuplicateEntryError } = require("../../shared/utils/dbErrors");
 const { toTitleName } = require("../../shared/utils/names");
 const StockItem = require("./stock.repository");
 const { isSupplyItemName } = require("./supply.repository");
+const { merkIdOf } = require("../shopping/shopping.nota");
+const { merkOf } = require("../shopping/shopping.validation");
 
 const toNonNegativeNumber = (value) => Math.max(Number(value) || 0, 0);
 
@@ -45,6 +48,14 @@ const validateStockPayload = async ({ name, category, unit }) => {
   return null;
 };
 
+// Merk of Tambah / Edit Bahan: { merkId }, a new { merkName } (created here,
+// like in Tambah Belanja) or neither / null for none. Undefined when the body
+// has no merk at all, so Edit Bahan keeps it.
+const merkIdFrom = async (body) => {
+  if (!("merkId" in body) && !("merkName" in body)) return undefined;
+  return merkIdOf(pool, merkOf(body));
+};
+
 const emitStockChanged = (action, stockItemId) =>
   emitRealtimeEvent("stock:changed", { action, stockItemId });
 
@@ -54,11 +65,18 @@ const getStockItems = asyncHandler(async (_req, res) => {
   res.status(200).json({ success: true, data: stockItems });
 });
 
+// Info (ⓘ) on Bahan Baku: per bahan, the menus whose recipe uses it and the
+// bahan olahan made from it, by name.
+const getStockItemUsage = asyncHandler(async (_req, res) => {
+  res.status(200).json({ success: true, data: await StockItem.findUsage() });
+});
+
 const addStockItem = asyncHandler(async (req, res, next) => {
   const payload = normalizeStockPayload(req.body);
   const validationError = await validateStockPayload(payload);
 
   if (validationError) return next(validationError);
+  payload.merkId = (await merkIdFrom(req.body)) ?? null;
 
   const reactivated = await StockItem.reactivateByName(payload);
   if (reactivated) {
@@ -105,7 +123,8 @@ const updateStockItem = asyncHandler(async (req, res, next) => {
     if (error) return next(error);
   }
 
-  const updated = await StockItem.update(id, { ...payload, unitFactor: req.body.unitFactor }).catch(
+  const merkId = await merkIdFrom(req.body);
+  const updated = await StockItem.update(id, { ...payload, unitFactor: req.body.unitFactor, merkId }).catch(
     rethrowDuplicateName(payload.name)
   );
 
@@ -223,6 +242,7 @@ const deleteStockItem = asyncHandler(async (req, res, next) => {
 module.exports = {
   addStockItem,
   deleteStockItem,
+  getStockItemUsage,
   getStockItems,
   updateStockCogs,
   updateStockRecipeUse,

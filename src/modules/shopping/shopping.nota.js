@@ -732,4 +732,4 @@ const createNotaEngine = (db, cfg) => {
   };
 };
 
-module.exports = { actor, createNotaEngine, dateRange, findOrCreateSupplier, itemFilter, merkFields, parseJson, postPurchaseDifference };
+module.exports = { actor, createNotaEngine, dateRange, findOrCreateSupplier, itemFilter, merkFields, merkIdOf, parseJson, postPurchaseDifference };

@@ -2,6 +2,7 @@
 // same bahan or barang may be bought in another merk later, at another price.
 //   merk                 the merk names, created from Tambah Belanja
 //   items.merk_id        the merk a line was bought in (optional)
+//   stock_raw_items.merk_id  the bahan's own merk, set in Tambah / Edit Bahan
 // COGS stays one moving average per item; the merk of each purchase shows
 // which merk moved it. Runs after the purchase tables exist.
 const ITEM_TABLES = [
@@ -32,6 +33,12 @@ const ensureMerkSchema = async (db) => {
         ADD CONSTRAINT fk_${prefix}_purchase_items_merk
           FOREIGN KEY (merk_id) REFERENCES merk(id) ON DELETE SET NULL`);
     }
+  }
+  if (!(await hasColumn(db, "stock_raw_items", "merk_id"))) {
+    await db.query(`ALTER TABLE stock_raw_items
+      ADD COLUMN merk_id INT UNSIGNED NULL AFTER name,
+      ADD CONSTRAINT fk_stock_raw_items_merk
+        FOREIGN KEY (merk_id) REFERENCES merk(id) ON DELETE SET NULL`);
   }
 };
 
