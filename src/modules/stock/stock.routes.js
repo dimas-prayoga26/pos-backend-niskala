@@ -5,6 +5,7 @@ const { requireNumericId } = require("../../shared/middleware/validateParams");
 const {
   addStockItem,
   deleteStockItem,
+  getStockItemUsage,
   getStockItems,
   getStockLastUsed,
   getStockUsageHistory,
@@ -108,6 +109,7 @@ router.delete(
 
 // Bahan baku (stock_raw_items).
 router.get("/", authenticate, getStockItems);
+router.get("/usage", authenticate, getStockItemUsage);
 router.get("/usage/last", authenticate, getStockLastUsed);
 router.get("/:id/usage-history", authenticate, requireNumericId(), getStockUsageHistory);
 router.post("/", authenticate, adminOnly, addStockItem);

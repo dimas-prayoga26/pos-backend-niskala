@@ -146,6 +146,7 @@ const normalizeItemPatch = (body, { unitRequired = true, spendingOnly = false } 
 module.exports = {
   clean,
   convertQuantity,
+  merkOf,
   normalizeItemPatch,
   normalizePurchase,
   normalizeSupplyPurchase,

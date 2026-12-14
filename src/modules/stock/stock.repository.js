@@ -38,6 +38,9 @@ const mapStockItem = (row) => {
     averageCost: Number(row.unit_cost || 0),
     stockValue: Number(row.stock_value || 0),
     supplier: row.supplier || "",
+    // Its own merk (Tambah / Edit Bahan); merkName only where the query joins merk.
+    merkId: row.merk_id || null,
+    merkName: row.merk_name || "",
     isUnlimited: Boolean(row.is_unlimited),
     // Bahan Resep: offered in the recipe editors (menu, bahan olahan).
     isRecipeIngredient: Boolean(row.is_recipe_ingredient),
@@ -50,10 +53,11 @@ const mapStockItem = (row) => {
 
 const findAll = async () => {
   const [rows] = await pool.query(
-    `SELECT *
-     FROM stock_raw_items
-     WHERE is_active = TRUE
-     ORDER BY name ASC`
+    `SELECT s.*, m.name AS merk_name
+     FROM stock_raw_items s
+     LEFT JOIN merk m ON m.id = s.merk_id
+     WHERE s.is_active = TRUE
+     ORDER BY s.name ASC`
   );
 
   return rows.map(mapStockItem);
@@ -61,7 +65,10 @@ const findAll = async () => {
 
 const findById = async (id) => {
   const [rows] = await pool.query(
-    "SELECT * FROM stock_raw_items WHERE id = ? LIMIT 1",
+    `SELECT s.*, m.name AS merk_name
+     FROM stock_raw_items s
+     LEFT JOIN merk m ON m.id = s.merk_id
+     WHERE s.id = ? LIMIT 1`,
     [id]
   );
 
@@ -97,21 +104,23 @@ const create = async ({
   supplier,
   isUnlimited = false,
   isRecipeIngredient = true,
+  merkId = null,
 }) => {
   const [result] = await pool.query(
     `INSERT INTO stock_raw_items
-      (name, category, unit, stock, minimum_stock, unit_cost, stock_value, supplier, is_unlimited, is_recipe_ingredient)
-     VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-    [name, category, unit, stock, minimumStock, supplier || null, isUnlimited ? 1 : 0, isRecipeIngredient ? 1 : 0]
+      (name, merk_id, category, unit, stock, minimum_stock, unit_cost, stock_value, supplier, is_unlimited, is_recipe_ingredient)
+     VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    [name, merkId || null, category, unit, stock, minimumStock, supplier || null, isUnlimited ? 1 : 0, isRecipeIngredient ? 1 : 0]
   );
 
   return findById(result.insertId);
 };
 
 // Tambah Bahan with the name of a hidden bahan (is_active = 0) shows it again.
-// Its unit, stock and COGS stay; kategori, minimum, supplier and Bahan Resep
-// take the form's values. Null when no hidden bahan has that name.
-const reactivateByName = async ({ name, category, minimumStock = 0, supplier, isRecipeIngredient = true }) => {
+// Its unit, stock and COGS stay; kategori, minimum, supplier, Bahan Resep and
+// merk (when the form has one) take the form's values. Null when no hidden
+// bahan has that name.
+const reactivateByName = async ({ name, category, minimumStock = 0, supplier, isRecipeIngredient = true, merkId }) => {
   const [result] = await pool.query(
     `UPDATE stock_raw_items
      SET is_active = TRUE,
@@ -119,13 +128,17 @@ const reactivateByName = async ({ name, category, minimumStock = 0, supplier, is
          category = ?,
          minimum_stock = ?,
          supplier = COALESCE(NULLIF(?, ''), supplier),
-         is_recipe_ingredient = ?
+         is_recipe_ingredient = ?,
+         merk_id = COALESCE(?, merk_id)
      WHERE name = ? AND is_active = FALSE`,
-    [name, category, minimumStock, supplier || "", isRecipeIngredient ? 1 : 0, name]
+    [name, category, minimumStock, supplier || "", isRecipeIngredient ? 1 : 0, merkId || null, name]
   );
   if (!result.affectedRows) return null;
 
-  const [rows] = await pool.query("SELECT * FROM stock_raw_items WHERE name = ? LIMIT 1", [name]);
+  const [rows] = await pool.query(
+    "SELECT s.*, m.name AS merk_name FROM stock_raw_items s LEFT JOIN merk m ON m.id = s.merk_id WHERE s.name = ? LIMIT 1",
+    [name]
+  );
   return mapStockItem(rows[0]);
 };
 
@@ -139,13 +152,14 @@ const RESCALED_STOCK_VALUE = `CASE
   ELSE ROUND(? * unit_cost, 2)
 END`;
 
-// Edit Bahan: nama, kategori, minimum and Bahan Resep. Stok, COGS and supplier
+// Edit Bahan: nama, kategori, minimum, Bahan Resep and merk (merkId undefined
+// keeps it, null clears it). Stok, COGS and supplier
 // only change through Belanja / Penyesuaian Stok. A new satuan goes through
 // Konversi Satuan (convertUnitIn, factor = 1 old unit in new units) first, so
 // stok, COGS, recipes and purchase lines follow; minimumStock is then in the
 // new satuan. Returns { item, conversion: { fromUnit, factor } | null }, or
 // null when there is no such bahan.
-const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient = true, unitFactor }) =>
+const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient = true, unitFactor, merkId }) =>
   withTransaction(async (connection) => {
     const [[current]] = await connection.query(
       "SELECT unit FROM stock_raw_items WHERE id = ? FOR UPDATE",
@@ -160,12 +174,17 @@ const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient
 
     await connection.query(
       `UPDATE stock_raw_items
-       SET name = ?, category = ?, minimum_stock = ?, is_recipe_ingredient = ?
+       SET name = ?, category = ?, minimum_stock = ?, is_recipe_ingredient = ?${merkId === undefined ? "" : ", merk_id = ?"}
        WHERE id = ?`,
-      [name, category, minimumStock, isRecipeIngredient ? 1 : 0, id]
+      merkId === undefined
+        ? [name, category, minimumStock, isRecipeIngredient ? 1 : 0, id]
+        : [name, category, minimumStock, isRecipeIngredient ? 1 : 0, merkId, id]
     );
 
-    const [[row]] = await connection.query("SELECT * FROM stock_raw_items WHERE id = ?", [id]);
+    const [[row]] = await connection.query(
+      "SELECT s.*, m.name AS merk_name FROM stock_raw_items s LEFT JOIN merk m ON m.id = s.merk_id WHERE s.id = ?",
+      [id]
+    );
     return {
       item: mapStockItem(row),
       conversion: conversion && { fromUnit: conversion.fromUnit, factor: conversion.factor },
@@ -225,6 +244,33 @@ const findSemiItemNames = async (id) => {
   );
 
   return rows.map((row) => row.name);
+};
+
+// Every bahan baku used in a recipe: [{ stockItemId, menus, semiItems }], the
+// names of the menus and of the bahan olahan whose recipe has it, A to Z.
+const findUsage = async () => {
+  const [[menuRows], [semiRows]] = await Promise.all([
+    pool.query(
+      `SELECT DISTINCT r.stock_item_id, mi.name
+       FROM menu_item_recipes r
+       JOIN menu_items mi ON mi.id = r.menu_item_id
+       ORDER BY mi.name ASC`
+    ),
+    pool.query(
+      `SELECT DISTINCT sr.stock_item_id, ss.name
+       FROM stock_semi_item_recipes sr
+       JOIN stock_semi_items ss ON ss.id = sr.semi_item_id
+       ORDER BY ss.name ASC`
+    ),
+  ]);
+  const usage = new Map();
+  const entry = (id) => {
+    if (!usage.has(id)) usage.set(id, { stockItemId: id, menus: [], semiItems: [] });
+    return usage.get(id);
+  };
+  menuRows.forEach((row) => entry(row.stock_item_id).menus.push(row.name));
+  semiRows.forEach((row) => entry(row.stock_item_id).semiItems.push(row.name));
+  return [...usage.values()];
 };
 
 // A bahan baku is used by sales (the recipe lines frozen on each nota,
@@ -541,6 +587,7 @@ module.exports = {
   findRecipeMenuNames,
   findSemiItemNames,
   findLastUsed,
+  findUsage,
   findUsageHistory,
   getStockStatus,
   isHiddenName,
