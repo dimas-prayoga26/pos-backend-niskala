@@ -8,6 +8,7 @@ const StockItem = require("./stock.repository");
 const { isSupplyItemName } = require("./supply.repository");
 const { merkIdOf } = require("../shopping/shopping.nota");
 const { merkOf } = require("../shopping/shopping.validation");
+const { todayKey } = require("../../shared/utils/validate");
 
 const toNonNegativeNumber = (value) => Math.max(Number(value) || 0, 0);
 
@@ -69,6 +70,12 @@ const getStockItems = asyncHandler(async (_req, res) => {
 // bahan olahan made from it, by name.
 const getStockItemUsage = asyncHandler(async (_req, res) => {
   res.status(200).json({ success: true, data: await StockItem.findUsage() });
+});
+
+// Terpakai Hari Ini on Bahan Baku: what today's sales and cooking used.
+const getStockUsageToday = asyncHandler(async (_req, res) => {
+  const date = todayKey();
+  res.status(200).json({ success: true, data: { date, ...(await StockItem.findUsageOn(date)) } });
 });
 
 const addStockItem = asyncHandler(async (req, res, next) => {
@@ -243,6 +250,7 @@ module.exports = {
   addStockItem,
   deleteStockItem,
   getStockItemUsage,
+  getStockUsageToday,
   getStockItems,
   updateStockCogs,
   updateStockRecipeUse,

@@ -1,4 +1,9 @@
 const { pool } = require("../../infrastructure/database/pool");
+const { todayKey } = require("../../shared/utils/validate");
+const { qrisFeeOf, roundMoney } = require("./order.fees");
+
+// What the customer paid (or the platform paid out): uang bersih + biaya QRIS.
+const paidAmountSql = (alias) => `(${alias}.net_total + ${alias}.qris_fee)`;
 
 const orderPhoneDigits = "REGEXP_REPLACE(customer_phone, '[+().[:space:]-]', '')";
 const namedOfflineOrder = `order_type = 'Offline'
@@ -40,7 +45,11 @@ const findCustomerSuggestions = async (prefix) => {
 const mapOrder = (row, items = []) => {
   if (!row) return null;
 
-  const totalWithTax = Number(row.total_with_tax);
+  const qrisFee = Number(row.qris_fee || 0);
+  const netTotal = Number(row.net_total || 0);
+  // bills.totalWithTax keeps its name for the struk and catering: what was
+  // paid, before the QRIS fee (net_total + qris_fee).
+  const totalWithTax = roundMoney(netTotal + qrisFee);
   const cateringPaymentPlan = row.catering_payment_plan || "Full";
   const rawCateringPaid = Number(row.catering_dp_received || 0);
   const cateringPaidAmount =
@@ -63,17 +72,21 @@ const mapOrder = (row, items = []) => {
     stickersPrintedAt: row.stickers_printed_at || null,
     orderPlatform: row.order_platform_name || "",
     orderPlatformId: row.order_platform_meta_id || null,
-    platformTax: Number(row.order_platform_tax || 0),
+    // Biaya platform (order_platforms.platform_fee); the API name stays.
+    platformTax: Number(row.order_platform_fee || 0),
     orderStatus: row.order_status,
     // Modul 2: "pending" while a bahan olahan line waits for the Daily Prep.
     hppStatus: row.hpp_status || "closed",
     hppClosedAt: row.hpp_closed_at || null,
     orderDate: row.order_date,
     bills: {
-      total: Number(row.total),
-      onlineOrderCharge: Number(row.online_order_charge || 0),
-      tax: Number(row.tax),
+      total: Number(row.subtotal || 0),
+      // No longer stored (never used, no menu is taxed); kept for the struk.
+      onlineOrderCharge: 0,
+      tax: 0,
       totalWithTax,
+      qrisFee,
+      netTotal,
       dp: cateringPaidAmount,
       remainingBalance: Math.max(
         totalWithTax - cateringPaidAmount,
@@ -228,7 +241,7 @@ const baseOrderQuery = `
     o.*,
     op.meta_data_platform_id AS order_platform_meta_id,
     op.platform_name AS order_platform_name,
-    op.platform_tax AS order_platform_tax,
+    op.platform_fee AS order_platform_fee,
     cod.order_id AS catering_order_id,
     cod.institution AS catering_institution,
     cod.whatsapp AS catering_whatsapp,
@@ -294,13 +307,23 @@ const insertOrder = async (
     ? "TIMESTAMP(?, CURRENT_TIME())"
     : "CURRENT_TIMESTAMP";
   const orderDateParams = orderDate ? [orderDate] : [];
+  // bills.totalWithTax is what the customer paid (or the platform paid out);
+  // the QRIS fee comes off it into net_total. An order is booked on another
+  // day only when Online, which pays no QRIS fee.
+  const paid = roundMoney(bills.totalWithTax);
+  const qrisFee = qrisFeeOf({
+    orderType,
+    paymentMethod,
+    amount: paid,
+    dateKey: orderDate ? String(orderDate).slice(0, 10) : todayKey(),
+  });
   // Catatan now goes on each menu (order_items.note); orders.note only holds
   // the notes of orders made before.
   const [result] = await connection.query(
     `INSERT INTO orders
-      (customer_name, customer_phone, order_type, service_type, order_status, order_date, total, online_order_charge, tax,
-       total_with_tax, payment_method)
-     VALUES (?, ?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?, ?)`,
+      (customer_name, customer_phone, order_type, service_type, order_status, order_date, subtotal, qris_fee,
+       net_total, payment_method)
+     VALUES (?, ?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?)`,
     [
       customerName,
       customerPhone || null,
@@ -308,10 +331,9 @@ const insertOrder = async (
       serviceType || null,
       orderStatus,
       ...orderDateParams,
-      bills.total,
-      bills.onlineOrderCharge || 0,
-      bills.tax,
-      bills.totalWithTax,
+      roundMoney(bills.total),
+      qrisFee,
+      roundMoney(paid - qrisFee),
       paymentMethod,
     ]
   );
@@ -328,7 +350,7 @@ const setOrderCode = (connection, orderId, orderCode) =>
 const insertOrderPlatform = (connection, orderId, platformSnapshot) =>
   connection.query(
     `INSERT INTO order_platforms
-      (order_id, meta_data_platform_id, platform_name, platform_tax)
+      (order_id, meta_data_platform_id, platform_name, platform_fee)
      VALUES (?, ?, ?, ?)`,
     [
       orderId,
@@ -565,7 +587,7 @@ const setCateringPaidStatus = async (connection, id, isPaid) => {
      SET
        cod.is_paid = ?,
        cod.dp_received = CASE
-         WHEN ? = 1 THEN o.total_with_tax
+         WHEN ? = 1 THEN ${paidAmountSql("o")}
          ELSE cod.dp_received
        END
      WHERE cod.order_id = ?`,
@@ -581,9 +603,9 @@ const addCateringPayment = async (connection, id, amount) => {
     `UPDATE order_catering_details cod
      JOIN orders o ON o.id = cod.order_id
      SET
-       cod.dp_received = LEAST(cod.dp_received + ?, o.total_with_tax),
+       cod.dp_received = LEAST(cod.dp_received + ?, ${paidAmountSql("o")}),
        cod.is_paid = CASE
-         WHEN LEAST(cod.dp_received + ?, o.total_with_tax) >= o.total_with_tax
+         WHEN LEAST(cod.dp_received + ?, ${paidAmountSql("o")}) >= ${paidAmountSql("o")}
          THEN 1
          ELSE 0
        END

@@ -60,7 +60,7 @@ const createOrderPlatformRelationTable = async () => {
       order_id INT UNSIGNED NOT NULL UNIQUE,
       meta_data_platform_id INT UNSIGNED NULL,
       platform_name VARCHAR(100) NOT NULL,
-      platform_tax DECIMAL(12,2) NOT NULL DEFAULT 0,
+      platform_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_order_platforms_meta_data_platform_id (meta_data_platform_id),
@@ -74,8 +74,12 @@ const createOrderPlatformRelationTable = async () => {
   `);
   await runSafeMigration("ALTER TABLE order_platforms ADD COLUMN meta_data_platform_id INT UNSIGNED NULL AFTER order_id");
   await runSafeMigration("ALTER TABLE order_platforms ADD COLUMN platform_name VARCHAR(100) NOT NULL AFTER meta_data_platform_id");
-  await runSafeMigration("ALTER TABLE order_platforms ADD COLUMN platform_tax DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER platform_name");
-  await runSafeMigration("ALTER TABLE order_platforms MODIFY COLUMN platform_tax DECIMAL(12,2) NOT NULL DEFAULT 0");
+  // Biaya platform, in Rupiah: platform_tax until 2026-12-14 (it is no tax).
+  const platformColumns = await getColumnNames("order_platforms");
+  if (platformColumns.has("platform_tax") && !platformColumns.has("platform_fee")) {
+    await pool.query("ALTER TABLE order_platforms CHANGE COLUMN platform_tax platform_fee DECIMAL(12,2) NOT NULL DEFAULT 0");
+  }
+  await runSafeMigration("ALTER TABLE order_platforms ADD COLUMN platform_fee DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER platform_name");
   await runSafeMigration("CREATE INDEX idx_order_platforms_meta_data_platform_id ON order_platforms (meta_data_platform_id)");
   await runSafeMigration("ALTER TABLE order_platforms ADD CONSTRAINT fk_order_platforms_meta_data_platform FOREIGN KEY (meta_data_platform_id) REFERENCES meta_data_platform(id) ON DELETE SET NULL");
 };
@@ -87,7 +91,7 @@ const backfillOrderPlatformRelations = async () => {
 
   await pool.query(`
     INSERT IGNORE INTO order_platforms
-      (order_id, meta_data_platform_id, platform_name, platform_tax)
+      (order_id, meta_data_platform_id, platform_name, platform_fee)
     SELECT
       o.id,
       mdp.id,

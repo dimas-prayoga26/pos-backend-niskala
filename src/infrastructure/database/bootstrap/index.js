@@ -42,6 +42,8 @@ const { ensureBundleSchema } = require("./bundleSchema");
 const { ensureIngredientSwapSchema } = require("./ingredientSwapSchema");
 const { ensureApiIntegrationsSchema } = require("./apiIntegrationsSchema");
 const { ensureLoyaltySyncSchema } = require("./loyaltySyncSchema");
+const { ensureOrderTotalsSchema } = require("./orderTotalsSchema");
+const { ensurePaymentMutationLinksSchema } = require("./paymentMutationLinksSchema");
 
 const connectDB = async () => {
   await serverPool.query(
@@ -323,10 +325,9 @@ const connectDB = async () => {
       hpp_status VARCHAR(10) NOT NULL DEFAULT 'closed',
       hpp_closed_at DATETIME NULL,
       order_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      total DECIMAL(12,2) NOT NULL,
-      online_order_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
-      tax DECIMAL(12,2) NOT NULL,
-      total_with_tax DECIMAL(12,2) NOT NULL,
+      subtotal DECIMAL(12,2) NOT NULL DEFAULT 0,
+      qris_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+      net_total DECIMAL(12,2) NOT NULL DEFAULT 0,
       payment_method VARCHAR(50),
       note TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -338,7 +339,6 @@ const connectDB = async () => {
   await runSafeMigration("ALTER TABLE orders ADD COLUMN order_code VARCHAR(40) UNIQUE AFTER id");
   await runSafeMigration("ALTER TABLE orders ADD COLUMN customer_phone VARCHAR(50) NULL AFTER customer_name");
   await runSafeMigration("ALTER TABLE orders ADD COLUMN order_type VARCHAR(50) NOT NULL DEFAULT 'Offline' AFTER customer_phone");
-  await runSafeMigration("ALTER TABLE orders ADD COLUMN online_order_charge DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER total");
   // Stiker cup: Dine In / Take Away of an Offline order (NULL: Online, Crew,
   // or saved before it was asked), and when its stickers were first printed.
   await runSafeMigration("ALTER TABLE orders ADD COLUMN service_type VARCHAR(20) NULL AFTER order_type");
@@ -357,6 +357,8 @@ const connectDB = async () => {
   await backfillOrderPlatformRelations();
   // The platform name now lives only in order_platforms (filled by the backfill above).
   await runSafeMigration("ALTER TABLE orders DROP COLUMN order_platform");
+  // subtotal / qris_fee / net_total, and the QRIS fee of old notas.
+  await ensureOrderTotalsSchema(pool);
 
   await runSafeMigration("DROP TABLE IF EXISTS order_online_transactions");
   await runSafeMigration("ALTER TABLE orders DROP COLUMN midtrans_order_id");
@@ -693,6 +695,8 @@ const bootstrapDatabase = async () => {
   await ensureSupplySchema(pool);
   await ensureNotaSchema(pool);
   await ensureMerkSchema(pool);
+  // Saldo before each change and its nota / order (after the purchase tables).
+  await ensurePaymentMutationLinksSchema(pool);
   await ensureSemiItemsSchema(pool);
   await ensureWasteSchema(pool);
   await ensureOpnameSchema(pool);

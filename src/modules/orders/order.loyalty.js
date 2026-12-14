@@ -7,7 +7,9 @@ const { pool } = require("../../infrastructure/database/pool");
 // (categories.is_bundle), which earn no stamp. null when the order is gone.
 const findLoyaltyOrder = async (orderId, db = pool) => {
   const [rows] = await db.query(
-    `SELECT o.id, o.order_code, o.order_type, o.order_date, o.customer_name, o.customer_phone, o.total_with_tax,
+    // total_with_tax: what was paid (the loyalty app keeps this name).
+    `SELECT o.id, o.order_code, o.order_type, o.order_date, o.customer_name, o.customer_phone,
+            (o.net_total + o.qris_fee) AS total_with_tax,
             COALESCE(SUM(oi.price), 0) AS lines_total,
             COALESCE(SUM(CASE WHEN c.is_bundle = 1 THEN oi.price ELSE 0 END), 0) AS bundle_lines_total,
             COALESCE(SUM(CASE WHEN c.is_bundle = 1 THEN 1 ELSE 0 END), 0) AS bundle_lines

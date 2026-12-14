@@ -26,12 +26,10 @@ const ensurePaymentSourcesSchema = async (db) => {
     amount_out DECIMAL(14,2) NOT NULL DEFAULT 0,
     balance_after DECIMAL(14,2) NOT NULL,
     reference_type VARCHAR(30) NOT NULL,
-    reference_id INT UNSIGNED NULL,
     note VARCHAR(255) NOT NULL DEFAULT '',
     user_id INT UNSIGNED NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_payment_source_mutations_source (payment_source_id, id),
-    INDEX idx_payment_source_mutations_reference (reference_type, reference_id),
     FOREIGN KEY (payment_source_id) REFERENCES meta_data_payment_source(id) ON DELETE RESTRICT,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`);
