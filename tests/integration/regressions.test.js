@@ -121,6 +121,8 @@ describe("regressions", () => {
       "cogs-categories-2026-11", "cogs-category-tabs-2026-11", "cogs-menus-2026-11", "cogs-sheet-2026-11",
       // The old per-bahan-olahan pengganti copied once into each menu's Pilihan.
       "menu_semi_substitutes_from_semi_rules",
+      // The QRIS fee of old notas, saved once (bootstrap/orderTotalsSchema).
+      "orders_qris_fee_v1",
     ]);
 
     // The oldest menu of that name (a Hot tab copy comes later).
@@ -674,6 +676,66 @@ describe("regressions", () => {
     assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
   });
 
+  it("saves the QRIS fee and uang bersih with the nota, and the platform's cut", async () => {
+    const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
+    const menu = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Paket Biaya QRIS", price: 294000 },
+    });
+    const menuItemId = menu.body.data.id;
+    const sell = (price, overrides = {}) =>
+      request("POST", "/api/order", {
+        as: "cashier",
+        body: {
+          customerDetails: { name: "Biaya" },
+          orderType: "Offline",
+          orderStatus: "In Progress",
+          bills: { total: price, tax: 0, totalWithTax: price },
+          items: [{ id: `${category.id}-${menuItemId}`, sourceMenuItemId: menuItemId, name: "Paket Biaya QRIS", quantity: 1, pricePerQuantity: price, price }],
+          paymentMethod: "QRIS",
+          allowNegativeStock: true,
+          ...overrides,
+        },
+      });
+    const savedRow = async (id) => {
+      const [[row]] = await db.query(
+        `SELECT o.subtotal, o.qris_fee, o.net_total, op.platform_fee
+         FROM orders o LEFT JOIN order_platforms op ON op.order_id = o.id WHERE o.id = ?`,
+        [id]
+      );
+      return [row.subtotal, row.qris_fee, row.net_total, row.platform_fee];
+    };
+
+    // Above Rp100.000: 0.7% of the whole amount; the struk still says 294.000.
+    const qris = await sell(294000);
+    assert.equal(qris.status, 201, JSON.stringify(qris.body));
+    const { totalWithTax, qrisFee, netTotal, tax } = qris.body.data.bills;
+    assert.deepEqual([totalWithTax, qrisFee, netTotal, tax], [294000, 2058, 291942, 0]);
+    assert.deepEqual(await savedRow(qris.body.data.id), ["294000.00", "2058.00", "291942.00", null]);
+
+    // Up to Rp100.000, or paid in cash: no fee.
+    const small = await sell(46000);
+    assert.deepEqual(await savedRow(small.body.data.id), ["46000.00", "0.00", "46000.00", null]);
+    const cash = await sell(294000, { paymentMethod: "Tunai" });
+    assert.deepEqual(await savedRow(cash.body.data.id), ["294000.00", "0.00", "294000.00", null]);
+
+    // Online: the platform's cut is order_platforms.platform_fee, no QRIS fee.
+    const online = await sell(232000, {
+      orderType: "Online",
+      orderPlatform: "ShopeeFood",
+      platformTax: 106329,
+      bills: { total: 232000, tax: 0, totalWithTax: 125671 },
+      paymentMethod: "ShopeeFood",
+    });
+    assert.equal(online.status, 201, JSON.stringify(online.body));
+    assert.equal(online.body.data.platformTax, 106329);
+    assert.deepEqual(await savedRow(online.body.data.id), ["232000.00", "0.00", "125671.00", "106329.00"]);
+
+    for (const order of [qris, small, cash, online]) {
+      assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
+    }
+  });
+
   it("lets only an admin make, change and delete accounts, keeping one admin", async () => {
     const body = { name: "Kasir Baru", phone: "0813", email: "baru@regression.test", password: "secret-pass", role: "cashier" };
     // Nobody logged in, or a cashier, makes no account (anyone could make an admin).
@@ -694,6 +756,9 @@ describe("regressions", () => {
     );
     const login = await request("POST", "/api/user/login", { body: { email: "pagi@regression.test", password: "pagi-pass" } });
     assert.equal(login.status, 200);
+    // The login cookie goes only with the POS's own (same-site) requests.
+    assert.match(login.setCookie, /HttpOnly/i);
+    assert.match(login.setCookie, /SameSite=Lax/i);
     const taken = await request("PUT", `/api/user/${id}`, {
       as: "admin",
       body: { ...change, email: "cashier@regression.test", password: "" },
@@ -818,7 +883,7 @@ describe("regressions", () => {
 
     const addOrder = async (code, orderType, lines) => {
       const [result] = await db.query(
-        `INSERT INTO orders (order_code, customer_name, order_type, order_status, total, tax, total_with_tax)
+        `INSERT INTO orders (order_code, customer_name, order_type, order_status, subtotal, qris_fee, net_total)
          VALUES (?, 'Uji', ?, 'Completed', 0, 0, 0)`,
         [code, orderType]
       );
@@ -1012,7 +1077,7 @@ describe("regressions", () => {
     // One order already has a monthly code, a later one in the same month has none.
     const insertOrder = (code, date) =>
       db.query(
-        `INSERT INTO orders (order_code, customer_name, order_status, order_date, total, tax, total_with_tax)
+        `INSERT INTO orders (order_code, customer_name, order_status, order_date, subtotal, qris_fee, net_total)
          VALUES (?, 'Lama', 'Completed', ?, 1000, 0, 1000)`,
         [code, date]
       );
@@ -3613,5 +3678,98 @@ describe("regressions", () => {
     for (const item of [added.body.data, back.body.data]) {
       assert.equal((await request("DELETE", `/api/stock-item/${item.id}`, { as: "admin" })).status, 200);
     }
+  });
+
+  it("adds up today's bahan baku used by sales and Catat Masak for Terpakai Hari Ini, most rupiah first", async (t) => {
+    const usageToday = async () => {
+      const res = await request("GET", "/api/stock-item/usage/today", { as: "cashier" });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return res.body.data;
+    };
+    const mine = (usage) =>
+      usage.items
+        .filter((item) => item.name.endsWith(" Pakai"))
+        .map(({ name, unit, quantity, cost }) => ({ name, unit, quantity, cost }));
+    const before = await usageToday();
+    // Earlier tests closed today with a daily recap, which refuses new orders:
+    // it steps aside for this test and comes back after.
+    const [todayRecaps] = await db.query("SELECT id FROM daily_recaps WHERE recap_date = CURDATE()");
+    const recapIds = todayRecaps.map((row) => row.id);
+    if (recapIds.length) {
+      await db.query("UPDATE daily_recaps SET recap_date = DATE_SUB(recap_date, INTERVAL 40 YEAR) WHERE id IN (?)", [recapIds]);
+    }
+    t.after(async () => {
+      if (recapIds.length) {
+        await db.query("UPDATE daily_recaps SET recap_date = DATE_ADD(recap_date, INTERVAL 40 YEAR) WHERE id IN (?)", [recapIds]);
+      }
+    });
+
+    const addRaw = async (name, unit, stock, averageCost) => {
+      const created = await request("POST", "/api/stock-item", { as: "admin", body: { name, category: "Bahan", unit, stock } });
+      await request("PATCH", `/api/stock-item/${created.body.data.id}/cogs`, { as: "admin", body: { averageCost } });
+      return created.body.data.id;
+    };
+    const kopiId = await addRaw("Kopi Pakai", "gr", 1000, 200);
+    const gulaId = await addRaw("Gula Pakai", "gr", 5000, 20);
+    const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
+    const menu = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Espresso Pakai", price: 15000, ingredients: [{ stockItemId: kopiId, quantity: 18 }] },
+    });
+    const sell = (quantity) =>
+      request("POST", "/api/order", {
+        as: "cashier",
+        body: {
+          customerDetails: { name: "Pakai" },
+          orderType: "Offline",
+          orderStatus: "In Progress",
+          bills: { total: 15000 * quantity, tax: 0, totalWithTax: 15000 * quantity },
+          items: [{
+            id: `${category.id}-${menu.body.data.id}`,
+            sourceMenuItemId: menu.body.data.id,
+            name: "Espresso Pakai",
+            quantity,
+            pricePerQuantity: 15000,
+            price: 15000 * quantity,
+          }],
+          paymentMethod: "Cash",
+        },
+      });
+
+    // Yesterday's sale does not count, today's does.
+    const yesterday = await sell(1);
+    assert.equal(yesterday.status, 201, JSON.stringify(yesterday.body));
+    await db.query("UPDATE orders SET order_date = DATE_SUB(order_date, INTERVAL 1 DAY) WHERE id = ?", [yesterday.body.data.id]);
+    assert.equal((await sell(2)).status, 201);
+
+    // Cooking uses bahan baku too.
+    const sirup = await request("POST", "/api/stock-item/semi", {
+      as: "admin",
+      body: { name: "Sirup Olahan Pakai", unit: "porsi", components: [{ stockItemId: gulaId, quantity: 300 }] },
+    });
+    assert.equal(sirup.status, 201, JSON.stringify(sirup.body));
+    const cooked = await request("POST", `/api/stock-item/semi/${sirup.body.data.id}/productions`, {
+      as: "cashier",
+      body: { items: [{ stockItemId: gulaId, quantity: 300 }], portionQuantity: 10 },
+    });
+    assert.equal(cooked.status, 201, JSON.stringify(cooked.body));
+
+    const after = await usageToday();
+    assert.deepEqual(mine(after), [
+      { name: "Kopi Pakai", unit: "gr", quantity: 36, cost: 7200 },
+      { name: "Gula Pakai", unit: "gr", quantity: 300, cost: 6000 },
+    ]);
+    assert.equal(after.totalCost, before.totalCost + 13200);
+    assert.deepEqual(after.items.map((item) => item.cost), [...after.items.map((item) => item.cost)].sort((a, b) => b - a));
+
+    // A sale frozen in gr is shown in the bahan's unit now.
+    const toKg = await request("PUT", `/api/stock-item/${kopiId}`, {
+      as: "admin",
+      body: { name: "Kopi Pakai", category: "Bahan", unit: "kg" },
+    });
+    assert.equal(toKg.status, 200, JSON.stringify(toKg.body));
+    assert.deepEqual(mine(await usageToday())[0], { name: "Kopi Pakai", unit: "kg", quantity: 0.036, cost: 7200 });
+
+    assert.equal((await request("GET", "/api/stock-item/usage/today")).status, 401);
   });
 });

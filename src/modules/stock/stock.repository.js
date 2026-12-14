@@ -227,6 +227,66 @@ const findSemiItemNames = async (id) => {
   return rows.map((row) => row.name);
 };
 
+// Bahan baku used on a day (YYYY-MM-DD): sold (the recipe lines frozen on each
+// nota, order_item_costs, per portion) and cooked (Catat Masak lines). A
+// wastage is not a use. { totalCost, items: [{ stockItemId, name, unit,
+// quantity, cost }] }, most rupiah first. The quantity is in the bahan's unit
+// now; a line in a unit that no longer converts to it (Konversi Satuan with
+// its own isi after the sale) adds its cost only.
+const findUsageOn = async (date) => {
+  const [[soldRows], [cookedRows]] = await Promise.all([
+    pool.query(
+      `SELECT c.stock_item_id, c.unit, SUM(c.quantity * oi.quantity) AS quantity, SUM(c.cost * oi.quantity) AS cost
+       FROM order_item_costs c
+       JOIN order_items oi ON oi.id = c.order_item_id
+       JOIN orders o ON o.id = oi.order_id
+       WHERE c.stock_item_id IS NOT NULL
+         AND o.order_date >= ? AND o.order_date < DATE_ADD(?, INTERVAL 1 DAY)
+       GROUP BY c.stock_item_id, c.unit`,
+      [date, date]
+    ),
+    pool.query(
+      `SELECT pi.stock_item_id, pi.unit, SUM(pi.quantity) AS quantity, SUM(pi.cost) AS cost
+       FROM stock_semi_item_production_items pi
+       JOIN stock_semi_item_productions p ON p.id = pi.production_id
+       WHERE pi.stock_item_id IS NOT NULL
+         AND p.produced_at >= ? AND p.produced_at < DATE_ADD(?, INTERVAL 1 DAY)
+       GROUP BY pi.stock_item_id, pi.unit`,
+      [date, date]
+    ),
+  ]);
+  const lines = [...soldRows, ...cookedRows];
+  if (!lines.length) return { totalCost: 0, items: [] };
+
+  const [bahan] = await pool.query("SELECT id, name, unit FROM stock_raw_items WHERE id IN (?)", [
+    [...new Set(lines.map((line) => line.stock_item_id))],
+  ]);
+  const usage = new Map(
+    bahan.map((row) => [row.id, { stockItemId: row.id, name: row.name, unit: row.unit, quantity: 0, cost: 0 }])
+  );
+  lines.forEach((line) => {
+    const item = usage.get(line.stock_item_id);
+    if (!item) return;
+    const from = unitKey(line.unit);
+    const to = unitKey(item.unit);
+    const quantity = Number(line.quantity) || 0;
+    if (from === to) item.quantity += quantity;
+    else if (areConvertible(from, to)) item.quantity += convertBetweenUnits(quantity, from, to);
+    item.cost += Number(line.cost) || 0;
+  });
+
+  const items = [...usage.values()]
+    .map((item) => ({
+      ...item,
+      quantity: Math.round(item.quantity * 1000) / 1000,
+      cost: Math.round(item.cost * 100) / 100,
+    }))
+    .filter((item) => item.quantity > 0 || item.cost > 0)
+    .sort((a, b) => b.cost - a.cost || b.quantity - a.quantity || a.name.localeCompare(b.name));
+  const totalCost = Math.round(items.reduce((total, item) => total + item.cost, 0) * 100) / 100;
+  return { totalCost, items };
+};
+
 // Bahan Resep on or off; null when there is no such bahan.
 const setRecipeIngredient = async (id, isRecipeIngredient) => {
   const [result] = await pool.query("UPDATE stock_raw_items SET is_recipe_ingredient = ? WHERE id = ?", [
@@ -341,6 +401,7 @@ module.exports = {
   findById,
   findRecipeMenuNames,
   findSemiItemNames,
+  findUsageOn,
   getStockStatus,
   isHiddenName,
   isSemiItemName,

@@ -13,6 +13,7 @@ const { ensureShoppingSchema } = require("../../src/infrastructure/database/boot
 const { ensureSupplySchema } = require("../../src/infrastructure/database/bootstrap/supplySchema");
 const { ensureNotaSchema } = require("../../src/infrastructure/database/bootstrap/notaSchema");
 const { ensureMerkSchema } = require("../../src/infrastructure/database/bootstrap/merkSchema");
+const { ensurePaymentMutationLinksSchema } = require("../../src/infrastructure/database/bootstrap/paymentMutationLinksSchema");
 const { ensureRecipeIngredientSchema } = require("../../src/infrastructure/database/bootstrap/recipeIngredientSchema");
 const { createPaymentSourceService } = require("../../src/modules/paymentSources/paymentSource.service");
 const { RECEIPT_TARGETS, createAttachmentService } = require("../../src/modules/shopping/shopping.attachments");
@@ -58,6 +59,10 @@ let testPool, created = false, receiptDir;
   await ensureNotaSchema(testPool);
   await ensureMerkSchema(testPool);
   await ensureMerkSchema(testPool);
+  // Saldo changes link their nota or order: a minimal orders table for the key.
+  await testPool.query("CREATE TABLE orders (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
+  await ensurePaymentMutationLinksSchema(testPool);
+  await ensurePaymentMutationLinksSchema(testPool);
   await ensureSemiItemsSchema(testPool);
   await ensureSemiItemsSchema(testPool);
   await ensureRecipeIngredientSchema(testPool);
@@ -185,7 +190,7 @@ let testPool, created = false, receiptDir;
   const paidResults = await Promise.all([shopping.save(paidPayload,1),shopping.save(paidPayload,1)]);
   const paid = paidResults.find(result=>!result.duplicate);
   assert.equal(paid.balance,495000);
-  assert.equal((await testPool.query("SELECT COUNT(*) AS n FROM history_payment_source_mutations WHERE reference_id=?",[paid.id]))[0][0].n,1,"a replayed purchase posts once");
+  assert.equal((await testPool.query("SELECT COUNT(*) AS n FROM history_payment_source_mutations WHERE reference_type='purchase' AND raw_purchase_id=?",[paid.id]))[0][0].n,1,"a replayed purchase posts once");
   assert.equal((await testPool.query("SELECT payment_method FROM history_stock_raw_purchases WHERE id=?",[paid.id]))[0][0].payment_method,"Kasir (Tunai)");
   const [[paidItem]] = await testPool.query("SELECT id FROM history_stock_raw_purchase_items WHERE purchase_id=?",[paid.id]);
   await shopping.updateItem(paidItem.id,{quantity:2,unit:"pcs",unitPrice:3000},1);
@@ -198,13 +203,21 @@ let testPool, created = false, receiptDir;
     [0,0,[["Cup Uji",2,"pcs",3000,6000,"Admin Uji"]]]);
   assert.ok(paidNota.deletedItems[0].deletedAt);
   const ledger = await sources.listMutations(kasir.id);
-  assert.deepEqual(ledger.mutations.map(row=>[row.referenceType,row.amountIn,row.amountOut,row.balanceAfter]),[
-    ["purchase_delete",6000,0,500000],
-    ["purchase_edit",0,1000,494000],
-    ["purchase",0,5000,495000],
-    ["manual",500000,0,500000],
+  assert.deepEqual(ledger.mutations.map(row=>[row.referenceType,row.direction,row.amountIn,row.amountOut,row.balanceAfter]),[
+    ["purchase_delete","masuk",6000,0,500000],
+    ["purchase_edit","keluar",0,1000,494000],
+    ["purchase","keluar",0,5000,495000],
+    ["manual","masuk",500000,0,500000],
   ],"an unchanged edit posts nothing");
+  assert.ok(ledger.mutations.every(row=>!("referenceId" in row)),"the nota is in its link column");
   assert.deepEqual([ledger.total,ledger.totalIn,ledger.totalOut],[4,506000,6000]);
+  // The saldo before each change, and the nota it paid or refunded (none for a manual one).
+  assert.deepEqual(ledger.mutations.map(row=>[row.balanceBefore,row.rawPurchaseId,row.supplyPurchaseId,row.orderId]),[
+    [494000,paid.id,null,null],
+    [495000,paid.id,null,null],
+    [500000,paid.id,null,null],
+    [0,null,null,null],
+  ]);
   assert.deepEqual([ledger.mutations[3].date,ledger.mutations[3].note,ledger.mutations[3].userName],["2026-09-14","Modal awal","Admin Uji"]);
   assert.equal(ledger.mutations[2].note,`Belanja #${paid.id} - Toko Uji`);
   // The saldo may go below zero; inactive sources and invalid entries are rejected.
@@ -254,8 +267,9 @@ let testPool, created = false, receiptDir;
   const supplyRow = async name => (await testPool.query("SELECT category, unit, stock, unit_cost, stock_value FROM stock_supply_items WHERE name=?",[name]))[0][0];
   assert.deepEqual(await supplyRow("Gas LPG"),{category:"Perlengkapan",unit:"pcs",stock:"2.00",unit_cost:22000,stock_value:"44000.00"});
   assert.equal((await supplyRow("Banner Promo")).category,"Promosi");
-  const [[supplyMutation]] = await testPool.query("SELECT amount_out, note FROM history_payment_source_mutations WHERE reference_type='supply_purchase' AND reference_id=?",[supplyPurchase.id]);
-  assert.deepEqual([Number(supplyMutation.amount_out),supplyMutation.note],[194000,`Belanja lainnya #${supplyPurchase.id} - Toko Plastik`]);
+  const [[supplyMutation]] = await testPool.query("SELECT direction, amount_out, balance_before, balance_after, raw_purchase_id, supply_purchase_id, note FROM history_payment_source_mutations WHERE reference_type='supply_purchase' AND supply_purchase_id=?",[supplyPurchase.id]);
+  assert.deepEqual([supplyMutation.direction,Number(supplyMutation.amount_out),supplyMutation.note],["keluar",194000,`Belanja lainnya #${supplyPurchase.id} - Toko Plastik`]);
+  assert.deepEqual([Number(supplyMutation.balance_before),Number(supplyMutation.balance_after),supplyMutation.raw_purchase_id,supplyMutation.supply_purchase_id],[500000,306000,null,supplyPurchase.id]);
   const [[gas]] = await testPool.query("SELECT id FROM stock_supply_items WHERE name='Gas LPG'");
   await supply.save({...supplyPayload,requestId:crypto.randomUUID(),suplierName:"Toko Plastik",items:[{supplyItemId:gas.id,quantity:1,unit:"pcs",unitPrice:24000}]},1);
   assert.deepEqual(await supplyRow("Gas LPG"),{category:"Perlengkapan",unit:"pcs",stock:"3.00",unit_cost:22667,stock_value:"68000.00"});
@@ -547,6 +561,35 @@ let testPool, created = false, receiptDir;
   await assert.rejects(supply.listNotas({category:"Operasional"}),error=>error.status===400);
   assert.ok((await supply.list({search:"Kategori"})).itemGroups.length>=4,"no category lists them all");
   await assert.rejects(supply.list({category:"Operasional"}),error=>error.status===400);
+  // A table from before 2026-12-14 (reference_id, no direction or links) is upgraded:
+  // the links are filled from reference_id, direction from the amounts, and
+  // reference_id goes. A row whose nota is gone keeps the column.
+  const ledgerRows = async () => (await testPool.query("SELECT id, direction, reference_type, raw_purchase_id, supply_purchase_id, order_id FROM history_payment_source_mutations ORDER BY id"))[0];
+  const columnNames = async () => (await testPool.query("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'history_payment_source_mutations' ORDER BY ordinal_position"))[0].map(row=>row.name);
+  const upgraded = await ledgerRows();
+  const upgradedColumns = await columnNames();
+  const toLegacy = async () => {
+    await testPool.query(`ALTER TABLE history_payment_source_mutations ADD COLUMN reference_id INT UNSIGNED NULL AFTER reference_type, ADD INDEX idx_payment_source_mutations_reference (reference_type, reference_id)`);
+    await testPool.query("UPDATE history_payment_source_mutations SET reference_id = COALESCE(raw_purchase_id, supply_purchase_id, order_id)");
+    await testPool.query(`ALTER TABLE history_payment_source_mutations
+      DROP FOREIGN KEY fk_payment_source_mutations_raw_purchase_id, DROP FOREIGN KEY fk_payment_source_mutations_supply_purchase_id,
+      DROP FOREIGN KEY fk_payment_source_mutations_order_id`);
+    await testPool.query("ALTER TABLE history_payment_source_mutations DROP COLUMN raw_purchase_id, DROP COLUMN supply_purchase_id, DROP COLUMN order_id, DROP COLUMN direction");
+  };
+  await toLegacy();
+  assert.ok((await columnNames()).includes("reference_id"));
+  await ensurePaymentMutationLinksSchema(testPool);
+  assert.deepEqual(await ledgerRows(),upgraded);
+  assert.deepEqual(await columnNames(),upgradedColumns);
+  assert.ok(!upgradedColumns.includes("reference_id"));
+  await toLegacy();
+  const [orphan] = await testPool.query("INSERT INTO history_payment_source_mutations (payment_source_id, mutation_date, amount_in, amount_out, balance_before, balance_after, reference_type, reference_id) VALUES (?, '2026-09-20', 0, 1000, 0, -1000, 'purchase', 999999)",[kasir.id]);
+  await ensurePaymentMutationLinksSchema(testPool);
+  assert.ok((await columnNames()).includes("reference_id"),"a row whose nota is gone keeps reference_id");
+  await testPool.query("DELETE FROM history_payment_source_mutations WHERE id = ?",[orphan.insertId]);
+  await ensurePaymentMutationLinksSchema(testPool);
+  assert.deepEqual(await ledgerRows(),upgraded);
+  assert.ok(!(await columnNames()).includes("reference_id"));
   console.log("PASS: purchase transactions and rollback; supplier settings create, rename, duplicate/invalid names, missing ID, unchanged name and purchase history preservation; payment source saldo masuk/keluar; bukti nota uploads; belanja perlengkapan; ringkasan nota (ongkir, diskon, PPN) and drafts; moving average cost on posting; barang Lainnya without unit and per-kategori history.");
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{
   if(receiptDir)await fs.rm(receiptDir,{recursive:true,force:true});

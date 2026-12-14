@@ -5,6 +5,7 @@ const { isDuplicateEntryError } = require("../../shared/utils/dbErrors");
 const { toTitleName } = require("../../shared/utils/names");
 const StockItem = require("./stock.repository");
 const { isSupplyItemName } = require("./supply.repository");
+const { todayKey } = require("../../shared/utils/validate");
 
 const toNonNegativeNumber = (value) => Math.max(Number(value) || 0, 0);
 
@@ -52,6 +53,12 @@ const getStockItems = asyncHandler(async (_req, res) => {
   const stockItems = await StockItem.findAll();
 
   res.status(200).json({ success: true, data: stockItems });
+});
+
+// Terpakai Hari Ini on Bahan Baku: what today's sales and cooking used.
+const getStockUsageToday = asyncHandler(async (_req, res) => {
+  const date = todayKey();
+  res.status(200).json({ success: true, data: { date, ...(await StockItem.findUsageOn(date)) } });
 });
 
 const addStockItem = asyncHandler(async (req, res, next) => {
@@ -223,6 +230,7 @@ const deleteStockItem = asyncHandler(async (req, res, next) => {
 module.exports = {
   addStockItem,
   deleteStockItem,
+  getStockUsageToday,
   getStockItems,
   updateStockCogs,
   updateStockRecipeUse,

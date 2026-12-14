@@ -6,6 +6,7 @@ const {
   addStockItem,
   deleteStockItem,
   getStockItems,
+  getStockUsageToday,
   updateStockCogs,
   updateStockItem,
   updateStockRecipeUse,
@@ -106,6 +107,7 @@ router.delete(
 
 // Bahan baku (stock_raw_items).
 router.get("/", authenticate, getStockItems);
+router.get("/usage/today", authenticate, getStockUsageToday);
 router.post("/", authenticate, adminOnly, addStockItem);
 router.put("/:id", authenticate, adminOnly, requireNumericId(), updateStockItem);
 router.delete("/:id", authenticate, adminOnly, requireNumericId(), deleteStockItem);

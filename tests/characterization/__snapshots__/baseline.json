@@ -20091,8 +20091,10 @@
      "bills": {
       "total": 57000,
       "onlineOrderCharge": 0,
-      "tax": 5700,
+      "tax": 0,
       "totalWithTax": 62700,
+      "qrisFee": 0,
+      "netTotal": 62700,
       "dp": 0,
       "remainingBalance": 62700
      },
@@ -20199,6 +20201,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 20000,
+      "qrisFee": 0,
+      "netTotal": 20000,
       "dp": 0,
       "remainingBalance": 20000
      },
@@ -20319,6 +20323,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 25500,
+      "qrisFee": 0,
+      "netTotal": 25500,
       "dp": 0,
       "remainingBalance": 25500
      },
@@ -20405,6 +20411,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 14000,
+      "qrisFee": 0,
+      "netTotal": 14000,
       "dp": 0,
       "remainingBalance": 14000
      },
@@ -20470,6 +20478,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 500000,
+      "qrisFee": 0,
+      "netTotal": 500000,
       "dp": 200000,
       "remainingBalance": 300000
      },
@@ -20545,6 +20555,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 100000,
+      "qrisFee": 0,
+      "netTotal": 100000,
       "dp": 100000,
       "remainingBalance": 0
      },
@@ -22275,6 +22287,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 100000,
+       "qrisFee": 0,
+       "netTotal": 100000,
        "dp": 100000,
        "remainingBalance": 0
       },
@@ -22317,6 +22331,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 500000,
+       "qrisFee": 0,
+       "netTotal": 500000,
        "dp": 200000,
        "remainingBalance": 300000
       },
@@ -22359,6 +22375,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 14000,
+       "qrisFee": 0,
+       "netTotal": 14000,
        "dp": 0,
        "remainingBalance": 14000
       },
@@ -22391,6 +22409,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 25500,
+       "qrisFee": 0,
+       "netTotal": 25500,
        "dp": 0,
        "remainingBalance": 25500
       },
@@ -22444,6 +22464,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 20000,
+       "qrisFee": 0,
+       "netTotal": 20000,
        "dp": 0,
        "remainingBalance": 20000
       },
@@ -22495,8 +22517,10 @@
       "bills": {
        "total": 57000,
        "onlineOrderCharge": 0,
-       "tax": 5700,
+       "tax": 0,
        "totalWithTax": 62700,
+       "qrisFee": 0,
+       "netTotal": 62700,
        "dp": 0,
        "remainingBalance": 62700
       },
@@ -22584,8 +22608,10 @@
      "bills": {
       "total": 57000,
       "onlineOrderCharge": 0,
-      "tax": 5700,
+      "tax": 0,
       "totalWithTax": 62700,
+      "qrisFee": 0,
+      "netTotal": 62700,
       "dp": 0,
       "remainingBalance": 62700
      },
@@ -22741,8 +22767,10 @@
      "bills": {
       "total": 57000,
       "onlineOrderCharge": 0,
-      "tax": 5700,
+      "tax": 0,
       "totalWithTax": 62700,
+      "qrisFee": 0,
+      "netTotal": 62700,
       "dp": 0,
       "remainingBalance": 62700
      },
@@ -22875,6 +22903,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 500000,
+      "qrisFee": 0,
+      "netTotal": 500000,
       "dp": 300000,
       "remainingBalance": 200000
      },
@@ -22976,6 +23006,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 500000,
+      "qrisFee": 0,
+      "netTotal": 500000,
       "dp": 300000,
       "remainingBalance": 200000
      },
@@ -23043,6 +23075,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 500000,
+      "qrisFee": 0,
+      "netTotal": 500000,
       "dp": 500000,
       "remainingBalance": 0
      },
@@ -23257,6 +23291,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 20000,
+      "qrisFee": 0,
+      "netTotal": 20000,
       "dp": 0,
       "remainingBalance": 20000
      },
@@ -25029,6 +25065,8 @@
       "onlineOrderCharge": 0,
       "tax": 0,
       "totalWithTax": 1,
+      "qrisFee": 0,
+      "netTotal": 1,
       "dp": 0,
       "remainingBalance": 1
      },
@@ -33696,6 +33734,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 1,
+       "qrisFee": 0,
+       "netTotal": 1,
        "dp": 0,
        "remainingBalance": 1
       },
@@ -33749,6 +33789,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 100000,
+       "qrisFee": 0,
+       "netTotal": 100000,
        "dp": 100000,
        "remainingBalance": 0
       },
@@ -33791,6 +33833,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 500000,
+       "qrisFee": 0,
+       "netTotal": 500000,
        "dp": 500000,
        "remainingBalance": 0
       },
@@ -33833,6 +33877,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 14000,
+       "qrisFee": 0,
+       "netTotal": 14000,
        "dp": 0,
        "remainingBalance": 14000
       },
@@ -33865,6 +33911,8 @@
        "onlineOrderCharge": 0,
        "tax": 0,
        "totalWithTax": 20000,
+       "qrisFee": 0,
+       "netTotal": 20000,
        "dp": 0,
        "remainingBalance": 20000
       },
@@ -33916,8 +33964,10 @@
       "bills": {
        "total": 57000,
        "onlineOrderCharge": 0,
-       "tax": 5700,
+       "tax": 0,
        "totalWithTax": 62700,
+       "qrisFee": 0,
+       "netTotal": 62700,
        "dp": 0,
        "remainingBalance": 62700
       },
@@ -34310,7 +34360,7 @@
     ]
    },
    "history_payment_source_mutations": {
-    "ddl": "CREATE TABLE `history_payment_source_mutations` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `payment_source_id` int unsigned NOT NULL,\n  `mutation_date` date NOT NULL,\n  `amount_in` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `amount_out` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_after` decimal(14,2) NOT NULL,\n  `reference_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `reference_id` int unsigned DEFAULT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `user_id` int unsigned DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_payment_source_mutations_source` (`payment_source_id`,`id`),\n  KEY `idx_payment_source_mutations_reference` (`reference_type`,`reference_id`),\n  KEY `user_id` (`user_id`),\n  CONSTRAINT `history_payment_source_mutations_ibfk_1` FOREIGN KEY (`payment_source_id`) REFERENCES `meta_data_payment_source` (`id`) ON DELETE RESTRICT,\n  CONSTRAINT `history_payment_source_mutations_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_payment_source_mutations` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `payment_source_id` int unsigned NOT NULL,\n  `mutation_date` date NOT NULL,\n  `direction` enum('masuk','keluar') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'keluar',\n  `amount_in` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `amount_out` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_before` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_after` decimal(14,2) NOT NULL,\n  `reference_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `raw_purchase_id` int unsigned DEFAULT NULL,\n  `supply_purchase_id` int unsigned DEFAULT NULL,\n  `order_id` int unsigned DEFAULT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `user_id` int unsigned DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_payment_source_mutations_source` (`payment_source_id`,`id`),\n  KEY `user_id` (`user_id`),\n  KEY `fk_payment_source_mutations_raw_purchase_id` (`raw_purchase_id`),\n  KEY `fk_payment_source_mutations_supply_purchase_id` (`supply_purchase_id`),\n  KEY `fk_payment_source_mutations_order_id` (`order_id`),\n  CONSTRAINT `fk_payment_source_mutations_order_id` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_payment_source_mutations_raw_purchase_id` FOREIGN KEY (`raw_purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_payment_source_mutations_supply_purchase_id` FOREIGN KEY (`supply_purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_payment_source_mutations_ibfk_1` FOREIGN KEY (`payment_source_id`) REFERENCES `meta_data_payment_source` (`id`) ON DELETE RESTRICT,\n  CONSTRAINT `history_payment_source_mutations_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": []
    },
    "history_stock_raw_opnames": {
@@ -39655,21 +39705,21 @@
     ]
    },
    "order_platforms": {
-    "ddl": "CREATE TABLE `order_platforms` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `meta_data_platform_id` int unsigned DEFAULT NULL,\n  `platform_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `platform_tax` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_id` (`order_id`),\n  KEY `idx_order_platforms_meta_data_platform_id` (`meta_data_platform_id`),\n  CONSTRAINT `fk_order_platforms_meta_data_platform` FOREIGN KEY (`meta_data_platform_id`) REFERENCES `meta_data_platform` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_platforms_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `order_platforms` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `meta_data_platform_id` int unsigned DEFAULT NULL,\n  `platform_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `platform_fee` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_id` (`order_id`),\n  KEY `idx_order_platforms_meta_data_platform_id` (`meta_data_platform_id`),\n  CONSTRAINT `fk_order_platforms_meta_data_platform` FOREIGN KEY (`meta_data_platform_id`) REFERENCES `meta_data_platform` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_platforms_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 2,
       "order_id": 4,
       "meta_data_platform_id": null,
       "platform_name": "Platform Lain",
-      "platform_tax": "1000.00",
+      "platform_fee": "1000.00",
       "created_at": "<ts>",
       "updated_at": "<ts>"
      }
     ]
    },
    "orders": {
-    "ddl": "CREATE TABLE `orders` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_code` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `customer_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `order_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Offline',\n  `order_status` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `hpp_status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'closed',\n  `hpp_closed_at` datetime DEFAULT NULL,\n  `order_date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `total` decimal(12,2) NOT NULL,\n  `online_order_charge` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `tax` decimal(12,2) NOT NULL,\n  `total_with_tax` decimal(12,2) NOT NULL,\n  `payment_method` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `note` text COLLATE utf8mb4_unicode_ci,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_code` (`order_code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `orders` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_code` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `customer_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `order_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Offline',\n  `order_status` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `hpp_status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'closed',\n  `hpp_closed_at` datetime DEFAULT NULL,\n  `order_date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `qris_fee` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `net_total` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `payment_method` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `note` text COLLATE utf8mb4_unicode_ci,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_code` (`order_code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -39681,10 +39731,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "57000.00",
-      "online_order_charge": "0.00",
-      "tax": "5700.00",
-      "total_with_tax": "62700.00",
+      "subtotal": "57000.00",
+      "qris_fee": "0.00",
+      "net_total": "62700.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -39700,10 +39749,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "20000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "20000.00",
+      "subtotal": "20000.00",
+      "qris_fee": "0.00",
+      "net_total": "20000.00",
       "payment_method": "QRIS",
       "note": null,
       "created_at": "<ts>",
@@ -39719,10 +39767,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "2026-01-15 <time>",
-      "total": "15000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "14000.00",
+      "subtotal": "15000.00",
+      "qris_fee": "0.00",
+      "net_total": "14000.00",
       "payment_method": "Online",
       "note": null,
       "created_at": "<ts>",
@@ -39738,10 +39785,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "500000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "500000.00",
+      "subtotal": "500000.00",
+      "qris_fee": "0.00",
+      "net_total": "500000.00",
       "payment_method": "Transfer",
       "note": null,
       "created_at": "<ts>",
@@ -39757,10 +39803,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "100000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "100000.00",
+      "subtotal": "100000.00",
+      "qris_fee": "0.00",
+      "net_total": "100000.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -39776,10 +39821,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "1.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "1.00",
+      "subtotal": "1.00",
+      "qris_fee": "0.00",
+      "net_total": "1.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -43219,6 +43263,10 @@
      },
      {
       "name": "menu_semi_substitutes_from_semi_rules",
+      "ran_at": "<now>"
+     },
+     {
+      "name": "orders_qris_fee_v1",
       "ran_at": "<now>"
      }
     ]
@@ -45022,7 +45070,7 @@
     ]
    },
    "history_payment_source_mutations": {
-    "ddl": "CREATE TABLE `history_payment_source_mutations` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `payment_source_id` int unsigned NOT NULL,\n  `mutation_date` date NOT NULL,\n  `amount_in` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `amount_out` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_after` decimal(14,2) NOT NULL,\n  `reference_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `reference_id` int unsigned DEFAULT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `user_id` int unsigned DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_payment_source_mutations_source` (`payment_source_id`,`id`),\n  KEY `idx_payment_source_mutations_reference` (`reference_type`,`reference_id`),\n  KEY `user_id` (`user_id`),\n  CONSTRAINT `history_payment_source_mutations_ibfk_1` FOREIGN KEY (`payment_source_id`) REFERENCES `meta_data_payment_source` (`id`) ON DELETE RESTRICT,\n  CONSTRAINT `history_payment_source_mutations_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_payment_source_mutations` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `payment_source_id` int unsigned NOT NULL,\n  `mutation_date` date NOT NULL,\n  `direction` enum('masuk','keluar') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'keluar',\n  `amount_in` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `amount_out` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_before` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `balance_after` decimal(14,2) NOT NULL,\n  `reference_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `raw_purchase_id` int unsigned DEFAULT NULL,\n  `supply_purchase_id` int unsigned DEFAULT NULL,\n  `order_id` int unsigned DEFAULT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `user_id` int unsigned DEFAULT NULL,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_payment_source_mutations_source` (`payment_source_id`,`id`),\n  KEY `user_id` (`user_id`),\n  KEY `fk_payment_source_mutations_raw_purchase_id` (`raw_purchase_id`),\n  KEY `fk_payment_source_mutations_supply_purchase_id` (`supply_purchase_id`),\n  KEY `fk_payment_source_mutations_order_id` (`order_id`),\n  CONSTRAINT `fk_payment_source_mutations_order_id` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_payment_source_mutations_raw_purchase_id` FOREIGN KEY (`raw_purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_payment_source_mutations_supply_purchase_id` FOREIGN KEY (`supply_purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_payment_source_mutations_ibfk_1` FOREIGN KEY (`payment_source_id`) REFERENCES `meta_data_payment_source` (`id`) ON DELETE RESTRICT,\n  CONSTRAINT `history_payment_source_mutations_ibfk_2` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": []
    },
    "history_stock_raw_opnames": {
@@ -50367,21 +50415,21 @@
     ]
    },
    "order_platforms": {
-    "ddl": "CREATE TABLE `order_platforms` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `meta_data_platform_id` int unsigned DEFAULT NULL,\n  `platform_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `platform_tax` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_id` (`order_id`),\n  KEY `idx_order_platforms_meta_data_platform_id` (`meta_data_platform_id`),\n  CONSTRAINT `fk_order_platforms_meta_data_platform` FOREIGN KEY (`meta_data_platform_id`) REFERENCES `meta_data_platform` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_platforms_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `order_platforms` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_id` int unsigned NOT NULL,\n  `meta_data_platform_id` int unsigned DEFAULT NULL,\n  `platform_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `platform_fee` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_id` (`order_id`),\n  KEY `idx_order_platforms_meta_data_platform_id` (`meta_data_platform_id`),\n  CONSTRAINT `fk_order_platforms_meta_data_platform` FOREIGN KEY (`meta_data_platform_id`) REFERENCES `meta_data_platform` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `fk_order_platforms_order` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 2,
       "order_id": 4,
       "meta_data_platform_id": null,
       "platform_name": "Platform Lain",
-      "platform_tax": "1000.00",
+      "platform_fee": "1000.00",
       "created_at": "<ts>",
       "updated_at": "<ts>"
      }
     ]
    },
    "orders": {
-    "ddl": "CREATE TABLE `orders` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_code` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `customer_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `order_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Offline',\n  `order_status` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `hpp_status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'closed',\n  `hpp_closed_at` datetime DEFAULT NULL,\n  `order_date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `total` decimal(12,2) NOT NULL,\n  `online_order_charge` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `tax` decimal(12,2) NOT NULL,\n  `total_with_tax` decimal(12,2) NOT NULL,\n  `payment_method` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `note` text COLLATE utf8mb4_unicode_ci,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_code` (`order_code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `orders` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `order_code` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `customer_name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_phone` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `order_type` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'Offline',\n  `order_status` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `hpp_status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'closed',\n  `hpp_closed_at` datetime DEFAULT NULL,\n  `order_date` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `subtotal` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `qris_fee` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `net_total` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `payment_method` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `note` text COLLATE utf8mb4_unicode_ci,\n  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `order_code` (`order_code`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -50393,10 +50441,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "57000.00",
-      "online_order_charge": "0.00",
-      "tax": "5700.00",
-      "total_with_tax": "62700.00",
+      "subtotal": "57000.00",
+      "qris_fee": "0.00",
+      "net_total": "62700.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -50412,10 +50459,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "20000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "20000.00",
+      "subtotal": "20000.00",
+      "qris_fee": "0.00",
+      "net_total": "20000.00",
       "payment_method": "QRIS",
       "note": null,
       "created_at": "<ts>",
@@ -50431,10 +50477,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "2026-01-15 <time>",
-      "total": "15000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "14000.00",
+      "subtotal": "15000.00",
+      "qris_fee": "0.00",
+      "net_total": "14000.00",
       "payment_method": "Online",
       "note": null,
       "created_at": "<ts>",
@@ -50450,10 +50495,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "500000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "500000.00",
+      "subtotal": "500000.00",
+      "qris_fee": "0.00",
+      "net_total": "500000.00",
       "payment_method": "Transfer",
       "note": null,
       "created_at": "<ts>",
@@ -50469,10 +50513,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "100000.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "100000.00",
+      "subtotal": "100000.00",
+      "qris_fee": "0.00",
+      "net_total": "100000.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -50488,10 +50531,9 @@
       "hpp_status": "closed",
       "hpp_closed_at": "<now>",
       "order_date": "<now>",
-      "total": "1.00",
-      "online_order_charge": "0.00",
-      "tax": "0.00",
-      "total_with_tax": "1.00",
+      "subtotal": "1.00",
+      "qris_fee": "0.00",
+      "net_total": "1.00",
       "payment_method": "Cash",
       "note": null,
       "created_at": "<ts>",
@@ -53931,6 +53973,10 @@
      },
      {
       "name": "menu_semi_substitutes_from_semi_rules",
+      "ran_at": "<now>"
+     },
+     {
+      "name": "orders_qris_fee_v1",
       "ran_at": "<now>"
      }
     ]

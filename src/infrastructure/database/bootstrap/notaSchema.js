@@ -56,12 +56,15 @@ const ensureNotaSchema = async (db) => {
           FOREIGN KEY (posted_by) REFERENCES users(id) ON DELETE SET NULL`);
       // Notas saved before had no footer and were posted when saved.
       await db.query(`UPDATE ${purchases} SET subtotal = total, posted_at = created_at, posted_by = created_by`);
-      await db.query(
-        `UPDATE ${purchases} p
-         JOIN history_payment_source_mutations m ON m.reference_type = ? AND m.reference_id = p.id
-         SET p.payment_source_id = m.payment_source_id`,
-        [referenceType]
-      );
+      // Mutations had reference_id until 2026-12-14 (paymentMutationLinksSchema).
+      if ((await columnsOf(db, "history_payment_source_mutations")).has("reference_id")) {
+        await db.query(
+          `UPDATE ${purchases} p
+           JOIN history_payment_source_mutations m ON m.reference_type = ? AND m.reference_id = p.id
+           SET p.payment_source_id = m.payment_source_id`,
+          [referenceType]
+        );
+      }
     }
     if (!(await columnsOf(db, items)).has("cost_total")) {
       await db.query(`ALTER TABLE ${items} ADD COLUMN cost_total DECIMAL(14,2) NOT NULL DEFAULT 0 AFTER total`);

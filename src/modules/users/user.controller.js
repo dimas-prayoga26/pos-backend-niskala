@@ -2,10 +2,13 @@ const config = require("../../config/env");
 const asyncHandler = require("../../shared/http/asyncHandler");
 const userService = require("./user.service");
 
+// Lax: the POS and its API are one site (pos. / api-pos.coffeeniskala.com,
+// demo. / api-kemang.kopiniskala.com), so the cookie goes with the POS's own
+// requests and never with another website's.
 const authCookieOptions = {
   maxAge: 1000 * 60 * 60 * 24 * 30,
   httpOnly: true,
-  sameSite: config.nodeEnv === "production" ? "none" : "lax",
+  sameSite: "lax",
   secure: config.nodeEnv === "production",
 };
 
