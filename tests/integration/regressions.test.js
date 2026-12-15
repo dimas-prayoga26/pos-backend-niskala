@@ -736,6 +736,90 @@ describe("regressions", () => {
     }
   });
 
+  it("puts each sale's uang bersih into its sumber dana: cash to the kasir, QRIS and online to Rek. Penjualan", async () => {
+    const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
+    const menu = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Paket Saldo Masuk", price: 294000 },
+    });
+    const menuItemId = menu.body.data.id;
+    const sell = (price, overrides = {}) =>
+      request("POST", "/api/order", {
+        as: "cashier",
+        body: {
+          customerDetails: { name: "Saldo" },
+          orderType: "Offline",
+          orderStatus: "In Progress",
+          bills: { total: price, tax: 0, totalWithTax: price },
+          items: [{ id: `${category.id}-${menuItemId}`, sourceMenuItemId: menuItemId, name: "Paket Saldo Masuk", quantity: 1, pricePerQuantity: price, price }],
+          paymentMethod: "QRIS",
+          allowNegativeStock: true,
+          ...overrides,
+        },
+      });
+    const saldo = async () =>
+      Object.fromEntries((await request("GET", "/api/payment-source", { as: "admin" })).body.data.map((row) => [row.name, row.balance]));
+    const before = await saldo();
+    const change = async () => {
+      const now = await saldo();
+      return Object.fromEntries(Object.keys(now).map((name) => [name, Math.round((now[name] - before[name]) * 100) / 100]));
+    };
+
+    const cash = await sell(46000, { paymentMethod: "Tunai" });
+    const qris = await sell(294000);
+    const online = await sell(232000, {
+      orderType: "Online",
+      orderPlatform: "ShopeeFood",
+      platformTax: 106329,
+      bills: { total: 232000, tax: 0, totalWithTax: 125671 },
+      paymentMethod: "ShopeeFood",
+    });
+    for (const order of [cash, qris, online]) assert.equal(order.status, 201, JSON.stringify(order.body));
+    // QRIS after its 0.7%, online after the platform's cut.
+    assert.deepEqual(await change(), { "Kasir (Tunai)": 46000, "Rekening Penjualan": 291942 + 125671, Niskala: 0 });
+    const [[{ lastId }]] = await db.query("SELECT COALESCE(MAX(id), 0) AS lastId FROM history_payment_source_mutations");
+    const [[row]] = await db.query(
+      "SELECT reference_type, direction, amount_in, note FROM history_payment_source_mutations WHERE order_id = ?",
+      [qris.body.data.id]
+    );
+    assert.deepEqual([row.reference_type, row.direction, row.amount_in], ["order", "masuk", "291942.00"]);
+    assert.equal(row.note, `Penjualan ${qris.body.data.orderId}`);
+
+    // Konsumsi Crew brings nothing in.
+    const crew = await sell(46000, { orderType: "Crew", paymentMethod: "Tunai" });
+    assert.equal(crew.status, 201, JSON.stringify(crew.body));
+    const [[{ crewRows }]] = await db.query(
+      "SELECT COUNT(*) AS crewRows FROM history_payment_source_mutations WHERE order_id = ?",
+      [crew.body.data.id]
+    );
+    assert.equal(Number(crewRows), 0);
+
+    // Catering with a DP: the DP now, the rest when it comes in.
+    const catering = await sell(294000, {
+      paymentMethod: "Tunai",
+      cateringDetails: { institution: "Kantor Saldo", paymentPlan: "DP", dp: 100000 },
+    });
+    assert.equal(catering.status, 201, JSON.stringify(catering.body));
+    assert.equal((await change())["Kasir (Tunai)"], 146000);
+    const paid = await request("PUT", `/api/order/${catering.body.data.id}/catering-payment`, { as: "cashier", body: { isPaid: true } });
+    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    assert.equal((await change())["Kasir (Tunai)"], 340000);
+
+    // A deleted order takes its money back out; its rows stay in the Riwayat.
+    for (const order of [cash, qris, online, crew, catering]) {
+      assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
+    }
+    assert.deepEqual(await change(), { "Kasir (Tunai)": 0, "Rekening Penjualan": 0, Niskala: 0 });
+    const [removed] = await db.query(
+      "SELECT note FROM history_payment_source_mutations WHERE reference_type = 'order' AND note LIKE ? AND id >= ? ORDER BY id",
+      [`Penjualan ${qris.body.data.orderId}%`, Number(lastId) - 2]
+    );
+    assert.deepEqual(removed.map((mutation) => mutation.note), [
+      `Penjualan ${qris.body.data.orderId}`,
+      `Penjualan ${qris.body.data.orderId} dihapus`,
+    ]);
+  });
+
   it("keeps Dine In / Take Away and when the cup stickers were printed", async () => {
     const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
     const menu = await request("POST", "/api/menu-item", {
@@ -2896,12 +2980,14 @@ describe("regressions", () => {
     const sources = await request("GET", "/api/payment-source", { as: "admin" });
     assert.deepEqual(sources.body.data.map((source) => source.name), ["Kasir (Tunai)", "Rekening Penjualan", "Niskala"]);
     const kasir = sources.body.data[0];
+    // Sales of earlier tests already put cash into it (saldo masuk penjualan).
+    const start = kasir.balance;
     const topUp = await request("POST", `/api/payment-source/${kasir.id}/mutations`, {
       as: "admin",
       body: { type: "in", amount: 100000, date: "2026-10-01", note: "Modal awal" },
     });
     assert.equal(topUp.status, 201);
-    assert.equal(topUp.body.data.balance, 100000);
+    assert.equal(topUp.body.data.balance, start + 100000);
 
     const purchase = await request("POST", "/api/shopping/purchases", {
       as: "admin",
@@ -2914,11 +3000,11 @@ describe("regressions", () => {
       },
     });
     assert.equal(purchase.status, 201);
-    assert.equal(purchase.body.data.balance, 85000);
+    assert.equal(purchase.body.data.balance, start + 85000);
     const mutations = await request("GET", `/api/payment-source/${kasir.id}/mutations`, { as: "admin" });
     assert.deepEqual(
-      mutations.body.data.mutations.map((row) => [row.date, row.amountIn, row.amountOut, row.balanceAfter, row.userName]),
-      [["2026-10-02", 0, 15000, 85000, "admin"], ["2026-10-01", 100000, 0, 100000, "admin"]]
+      mutations.body.data.mutations.slice(0, 2).map((row) => [row.date, row.amountIn, row.amountOut, row.balanceAfter, row.userName]),
+      [["2026-10-02", 0, 15000, start + 85000, "admin"], ["2026-10-01", 100000, 0, start + 100000, "admin"]]
     );
 
     const purchaseId = purchase.body.data.id;
