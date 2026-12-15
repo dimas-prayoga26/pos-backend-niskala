@@ -19,7 +19,9 @@ const { clean, dateKey, number, todayKey } = require("../../shared/utils/validat
 const { findPurchaseSourceId, postMutation } = require("../paymentSources/paymentSource.ledger");
 const { receiveIntoStock } = require("./shopping.costing");
 const { NO_ADJUSTMENTS, adjustmentsFromHeader, computeNotaTotals } = require("./shopping.totals");
-const { convertQuantity, normalizeItemPatch, round3, stockQuantityOf } = require("./shopping.validation");
+const {
+  convertQuantity, isSpendingOnly, normalizeItemPatch, round3, stockQuantityOf, stockQuantityValue,
+} = require("./shopping.validation");
 
 const NOTA_PAGE_SIZE = 10;
 
@@ -439,7 +441,7 @@ const createNotaEngine = (db, cfg) => {
     const base = measuredBaseUnit(edit.unit);
     if (!cfg.convertStockUnit || !base || edit.packSize) return false;
     const [[stock]] = await connection.query(`SELECT unit FROM ${cfg.stockTable} WHERE id = ? FOR UPDATE`, [target[cfg.itemFk]]);
-    if (!stock || !stock.unit || measuredBaseUnit(stock.unit) || !(Number(target.stock_quantity) > 0)) return false;
+    if (!stock || !stock.unit || measuredBaseUnit(stock.unit) || isSpendingOnly(target) || !(Number(target.stock_quantity) > 0)) return false;
     const factor = convertBetweenUnits(edit.quantity, edit.unit, base) / Number(target.stock_quantity);
     await cfg.convertStockUnit(connection, target[cfg.itemFk], { unit: base, factor });
     return true;
@@ -448,11 +450,14 @@ const createNotaEngine = (db, cfg) => {
   // Edit (patch) or delete (remove) one line of a posted nota.
   const changeLine = async (lineId, { patch, remove = false }, user) => {
     lineId = number(lineId, 1, 4294967295, 0, "ID item belanja");
-    const edit = patch ? normalizeItemPatch(patch, { unitRequired: !cfg.defaultUnit }) : null;
+    // A spending-only line may keep no satuan and a gramasi of 0 (a sayur of
+    // unknown gramasi); any other line is checked again once it is read.
+    const edit = patch ? normalizeItemPatch(patch, { unitRequired: false, spendingOnly: true }) : null;
     return withTransaction(async connection => {
       const selectTarget = async () => (await connection.query(`SELECT * FROM ${cfg.items} WHERE id = ? FOR UPDATE`, [lineId]))[0][0];
       const original = await selectTarget();
       if (!original) throw createError(404, "Item belanja tidak ditemukan.");
+      if (edit && !isSpendingOnly(original)) normalizeItemPatch(patch, { unitRequired: !cfg.defaultUnit });
       if (!original[cfg.itemFk]) throw createError(400, cfg.unlinkedMessage);
       const [[header]] = await connection.query(`SELECT * FROM ${cfg.purchases} WHERE id = ? FOR UPDATE`, [original.purchase_id]);
       if (header.status !== "posted") throw createError(400, "Nota ini masih draft. Ubah lewat Draft Nota.");
@@ -483,7 +488,10 @@ const createNotaEngine = (db, cfg) => {
           unit_price: edit.unitPrice,
           total: lineAmount(edit),
           pack_size: packSize,
-          stock_quantity: stockQuantityOf({ quantity: edit.quantity, unit: lineUnit, packSize }, stockUnit),
+          // A spending-only line stays out of the stock.
+          stock_quantity: isSpendingOnly(target)
+            ? null
+            : stockQuantityOf({ quantity: edit.quantity, unit: lineUnit, packSize }, stockUnit),
           stock_unit: stockUnit,
           // The merk stays unless the patch sets or drops it.
           merk_id: "merk" in edit ? await merkIdOf(connection, edit.merk) : target.merk_id,
@@ -494,9 +502,11 @@ const createNotaEngine = (db, cfg) => {
         .map(line => (edited && line.id === target.id ? edited : line));
       const totals = computeNotaTotals(nextLines.map(line => Number(line.total)), adjustmentsFromHeader(header));
 
-      // Stock moves by each line's quantity and cost difference.
-      const deltas = new Map([[target[cfg.itemFk], { qty: 0, value: 0 }]]);
+      // Stock moves by each line's quantity and cost difference; a
+      // spending-only line moves none.
+      const deltas = new Map(isSpendingOnly(target) ? [] : [[target[cfg.itemFk], { qty: 0, value: 0 }]]);
       lines.forEach(old => {
+        if (isSpendingOnly(old)) return;
         const index = nextLines.findIndex(line => line.id === old.id);
         const qty = (index >= 0 ? Number(nextLines[index].stock_quantity) : 0) - Number(old.stock_quantity || 0);
         const value = (index >= 0 ? totals.costTotals[index] : 0) - Number(old.cost_total || 0);
@@ -522,7 +532,10 @@ const createNotaEngine = (db, cfg) => {
 
       for (const [index, line] of nextLines.entries()) {
         if (line === edited) {
-          const state = states.get(line[cfg.itemFk]);
+          // A spending-only line keeps the COGS snapshot it was recorded with.
+          const state = isSpendingOnly(target)
+            ? { averageCost: target.stock_unit_cost, stockValue: target.stock_value_after }
+            : states.get(line[cfg.itemFk]);
           await connection.query(
             `UPDATE ${cfg.items}
              SET quantity = ?, unit = ?, pack_size = ?, unit_price = ?, total = ?, cost_total = ?,
@@ -635,7 +648,7 @@ const createNotaEngine = (db, cfg) => {
           total: Number(line.total),
           ...(posted && {
             costTotal: Number(line.cost_total ?? line.total),
-            stockQuantity: Number(line.stock_quantity),
+            stockQuantity: stockQuantityValue(line.stock_quantity),
             stockUnit: line.stock_unit,
             stockAverageCost: Number(line.stock_unit_cost || 0),
             stockValueAfter: Number(line.stock_value_after || 0),

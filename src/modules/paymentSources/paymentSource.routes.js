@@ -6,6 +6,7 @@ const {
   addPaymentSource,
   addPaymentSourceMutation,
   getPaymentSourceMutations,
+  getPaymentSourceSpending,
   getPaymentSources,
   updatePaymentSource,
 } = require("./paymentSource.controller");
@@ -18,6 +19,7 @@ const staffOnly = requireRole(["admin", "cashier"], "Hanya admin atau kasir yang
 
 router.use(authenticate);
 router.get("/", staffOnly, getPaymentSources);
+router.get("/spending", adminOnly, getPaymentSourceSpending);
 router.post("/", adminOnly, addPaymentSource);
 router.put("/:id", adminOnly, requireNumericId(), updatePaymentSource);
 router.get("/:id/mutations", adminOnly, requireNumericId(), getPaymentSourceMutations);

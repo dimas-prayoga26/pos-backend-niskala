@@ -11,7 +11,7 @@ const { REFERENCE_TYPES } = require("../paymentSources/paymentSource.ledger");
 const { RECEIPT_TARGETS } = require("./shopping.attachments");
 const { createNotaEngine, dateRange, itemFilter, merkFields } = require("./shopping.nota");
 const { DEFAULT_SUPPLY_UNIT, SUPPLY_CATEGORIES } = require("../stock/supply.repository");
-const { clean, normalizeSupplyPurchase } = require("./shopping.validation");
+const { clean, normalizeSupplyPurchase, stockQuantityValue } = require("./shopping.validation");
 
 const PAGE_SIZE = 10;
 
@@ -27,7 +27,7 @@ const snapshotItem = row => ({
   ...(row.pack_size != null && { packSize: Number(row.pack_size) }),
   unitPrice: Number(row.unit_price),
   total: Number(row.total),
-  stockQuantity: Number(row.stock_quantity),
+  stockQuantity: stockQuantityValue(row.stock_quantity),
   stockUnit: row.stock_unit,
   stockAverageCost: Number(row.stock_unit_cost || 0),
   stockValueAfter: Number(row.stock_value_after || 0),

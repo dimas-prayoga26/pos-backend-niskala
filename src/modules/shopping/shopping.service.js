@@ -10,7 +10,7 @@ const { convertUnitIn } = require("../stock/stock.repository");
 const { REFERENCE_TYPES } = require("../paymentSources/paymentSource.ledger");
 const { RECEIPT_TARGETS, attachmentUrl } = require("./shopping.attachments");
 const { createNotaEngine, dateRange, itemFilter, merkFields, parseJson } = require("./shopping.nota");
-const { clean, normalizePurchase, number } = require("./shopping.validation");
+const { clean, normalizePurchase, number, stockQuantityValue } = require("./shopping.validation");
 
 const snapshotItem = row => ({
   id: row.id,
@@ -23,7 +23,7 @@ const snapshotItem = row => ({
   ...(row.pack_size != null && { packSize: Number(row.pack_size) }),
   unitPrice: Number(row.unit_price),
   total: Number(row.total),
-  stockQuantity: Number(row.stock_quantity),
+  stockQuantity: stockQuantityValue(row.stock_quantity),
   stockUnit: row.stock_unit,
   stockAverageCost: Number(row.stock_unit_cost || 0),
   stockValueAfter: Number(row.stock_value_after || 0),
@@ -237,7 +237,7 @@ const createShoppingService = (db, { receiptDir } = {}) => {
           unitPrice: Number(row.unit_price),
           total: Number(row.total),
           costTotal: Number(row.cost_total ?? row.total),
-          stockQuantity: Number(row.stock_quantity),
+          stockQuantity: stockQuantityValue(row.stock_quantity),
           stockUnit: row.stock_unit,
           stockAverageCost: Number(row.stock_unit_cost || 0),
           stockValueAfter: Number(row.stock_value_after || 0),
