@@ -18,7 +18,7 @@ const SOURCES = [
     source: "supply",
     logs: "history_stock_supply_purchase_item_logs",
     purchases: "history_stock_supply_purchases",
-    kind: "COALESCE(si.category, 'Lain-lain')",
+    kind: "COALESCE(si.category, 'Operasional')",
     joins: "LEFT JOIN stock_supply_items si ON si.id = l.supply_item_id",
   },
 ];

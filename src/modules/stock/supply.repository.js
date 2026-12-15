@@ -6,7 +6,7 @@ const { roundCost } = require("../../shared/utils/money");
 const { areConvertible, convertBetweenUnits } = require("../../shared/utils/units");
 const { RESCALED_STOCK_VALUE, getStockStatus } = require("./stock.repository");
 
-const SUPPLY_CATEGORIES = ["Peralatan", "Perlengkapan", "Promosi", "Lain-lain"];
+const SUPPLY_CATEGORIES = ["Peralatan", "Perlengkapan", "Promosi", "Operasional"];
 // Barang "Lainnya" are counted per piece; the form asks no unit.
 const DEFAULT_SUPPLY_UNIT = "pcs";
 

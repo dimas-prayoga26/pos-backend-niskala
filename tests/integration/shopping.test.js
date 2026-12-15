@@ -517,14 +517,14 @@ let testPool, created = false, receiptDir;
   // Editing a line without unit keeps the line's unit.
   await supply.updateItem(tabungLine.id,{quantity:2,unitPrice:23000},1);
   assert.deepEqual(await supplyRow("Gas Tabung Uji"),{category:"Perlengkapan",unit:"tabung",stock:"4.00",unit_cost:21500,stock_value:"86000.00"});
-  for (const category of ["Peralatan","Perlengkapan","Promosi","Lain-lain"]) {
+  for (const category of ["Peralatan","Perlengkapan","Promosi","Operasional"]) {
     await supply.save({...supplyPayload,requestId:crypto.randomUUID(),items:[{itemName:`Kategori ${category}`,category,quantity:1,unitPrice:1000}]},1);
   }
-  await assert.rejects(supply.save({...supplyPayload,requestId:crypto.randomUUID(),items:[{itemName:"Kategori Lama",category:"Operasional",quantity:1,unitPrice:1}]},1),error=>error.status===400);
+  await assert.rejects(supply.save({...supplyPayload,requestId:crypto.randomUUID(),items:[{itemName:"Kategori Lama",category:"Lain-lain",quantity:1,unitPrice:1}]},1),error=>error.status===400);
   // The Belanja tabs list one kategori each, by the item's current kategori.
   const tabNames = async category => (await supply.list({category,search:"Kategori"})).itemGroups.map(group=>[group.itemName,group.category]);
   assert.deepEqual(await tabNames("Promosi"),[["Kategori Promosi","Promosi"]]);
-  assert.deepEqual(await tabNames("Lain-lain"),[["Kategori Lain-lain","Lain-lain"]]);
+  assert.deepEqual(await tabNames("Operasional"),[["Kategori Operasional","Operasional"]]);
   await testPool.query("UPDATE stock_supply_items SET category='Peralatan' WHERE name='Kategori Perlengkapan'");
   assert.deepEqual(await tabNames("Peralatan"),[["Kategori Peralatan","Peralatan"],["Kategori Perlengkapan","Peralatan"]]);
   assert.deepEqual(await tabNames("Perlengkapan"),[]);
@@ -532,8 +532,8 @@ let testPool, created = false, receiptDir;
   const mixed = await supply.save({...supplyPayload,requestId:crypto.randomUUID(),suplierName:"Toko Campur Uji",
     items:[{itemName:"Spanduk Campur",category:"Promosi",quantity:1,unitPrice:50000},{itemName:"Pisau Campur",category:"Peralatan",quantity:2,unitPrice:15000}]},1);
   const notaIds = async category => (await supply.listNotas({category,search:"Campur"})).notas.map(nota=>nota.id);
-  assert.deepEqual([await notaIds("Promosi"),await notaIds("Peralatan"),await notaIds("Lain-lain")],[[mixed.id],[mixed.id],[]]);
-  assert.deepEqual([(await supply.listNotas({category:"Promosi",search:"Campur"})).totalSpending,(await supply.listNotas({category:"Lain-lain",search:"Campur"})).totalSpending],[80000,0]);
+  assert.deepEqual([await notaIds("Promosi"),await notaIds("Peralatan"),await notaIds("Operasional")],[[mixed.id],[mixed.id],[]]);
+  assert.deepEqual([(await supply.listNotas({category:"Promosi",search:"Campur"})).totalSpending,(await supply.listNotas({category:"Operasional",search:"Campur"})).totalSpending],[80000,0]);
   const [mixedNota] = (await supply.listNotas({category:"Promosi",search:"Toko Campur"})).notas;
   assert.deepEqual(mixedNota.items.map(item=>[item.itemName,item.category,item.quantity,item.total]),[["Spanduk Campur","Promosi",1,50000],["Pisau Campur","Peralatan",2,30000]]);
   assert.equal(mixedNota.items[0].supplyItemId>0,true);
@@ -558,9 +558,9 @@ let testPool, created = false, receiptDir;
   const future = await summaryOf({from:"2099-01-01"});
   assert.deepEqual([future.bahanBaku,future.lainLain,future.asetPeralatan.value],[{total:0,notas:0},{total:0,notas:0},lifetime.asetPeralatan.value]);
   await assert.rejects(summaryOf({from:"2026-10-02",to:"2026-10-01"}),error=>error.status===400);
-  await assert.rejects(supply.listNotas({category:"Operasional"}),error=>error.status===400);
+  await assert.rejects(supply.listNotas({category:"Lain-lain"}),error=>error.status===400);
   assert.ok((await supply.list({search:"Kategori"})).itemGroups.length>=4,"no category lists them all");
-  await assert.rejects(supply.list({category:"Operasional"}),error=>error.status===400);
+  await assert.rejects(supply.list({category:"Lain-lain"}),error=>error.status===400);
   // A table from before 2026-12-14 (reference_id, no direction or links) is upgraded:
   // the links are filled from reference_id, direction from the amounts, and
   // reference_id goes. A row whose nota is gone keeps the column.

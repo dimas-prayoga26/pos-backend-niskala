@@ -1,6 +1,6 @@
 // Barang "Lainnya" (formerly perlengkapan; the tables keep the supply name):
 // things bought that are not bahan baku. Kategori: Peralatan, Perlengkapan,
-// Lain-lain, Promosi. They are stocked like bahan baku (counted per piece)
+// Operasional (formerly Lain-lain), Promosi. They are stocked like bahan baku (counted per piece)
 // but never used by recipes, so they never reach HPP.
 //   stock_supply_items                         the items and their stock/value
 //   history_stock_supply_purchases (+ _items)  belanja perlengkapan; the same
@@ -94,9 +94,11 @@ const ensureSupplySchema = async (db) => {
     FOREIGN KEY (supply_item_id) REFERENCES stock_supply_items(id) ON DELETE SET NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`);
-  // Kategori were Peralatan, Operasional, Promosi; Operasional became Perlengkapan.
-  await db.query("UPDATE stock_supply_items SET category = 'Perlengkapan' WHERE category = 'Operasional'");
-  await db.query("UPDATE history_stock_supply_purchase_items SET category = 'Perlengkapan' WHERE category = 'Operasional'");
+  // Kategori Lain-lain is called Operasional (2026-12-15). The older step that
+  // turned an earlier Operasional into Perlengkapan ran on every database long
+  // before, and is gone: it would undo this.
+  await db.query("UPDATE stock_supply_items SET category = 'Operasional' WHERE category = 'Lain-lain'");
+  await db.query("UPDATE history_stock_supply_purchase_items SET category = 'Operasional' WHERE category = 'Lain-lain'");
 };
 
 module.exports = { ensureSupplySchema };
