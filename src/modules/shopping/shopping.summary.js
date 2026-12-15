@@ -1,7 +1,7 @@
 // The summary cards of the Belanja page (Area Widget Ringkasan) for a period
 // (from/to, see shopping.nota dateRange):
 // - Serapan Bahan Baku: the Grand Total of the posted belanja bahan baku;
-// - Peralatan, Perlengkapan, Promosi and Lain-lain (Biaya Overhead
+// - Peralatan, Perlengkapan, Promosi and Operasional (Biaya Overhead
 //   Operasional): what their barang cost on the posted belanja lainnya, line by
 //   line (cost_total, with their share of ongkir/diskon/PPN), so a nota holding
 //   two kategori is split between them, never counted twice;
@@ -9,7 +9,7 @@
 const { pool } = require("../../infrastructure/database/pool");
 const { dateRange } = require("./shopping.nota");
 
-const SPENDING_CATEGORIES = { Peralatan: "peralatan", Perlengkapan: "perlengkapan", Promosi: "promosi", "Lain-lain": "lainLain" };
+const SPENDING_CATEGORIES = { Peralatan: "peralatan", Perlengkapan: "perlengkapan", Promosi: "promosi", Operasional: "lainLain" };
 
 const createShoppingSummary = (db) => async ({ from, to } = {}) => {
   const period = dateRange({ from, to });

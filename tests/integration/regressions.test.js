@@ -1200,6 +1200,18 @@ describe("regressions", () => {
     const [[edited]] = await db.query("SELECT category, minimum_stock FROM stock_raw_items WHERE name = 'CUP'");
     assert.deepEqual([edited.category, Number(edited.minimum_stock)], ["Kemasan", 25]);
 
+    // Kategori Lain-lain of barang Lainnya is now Operasional, and stays so.
+    const [legacy] = await db.query(
+      "INSERT INTO stock_supply_items (name, category, unit, stock, minimum_stock) VALUES ('Sapu Lama', 'Lain-lain', '', 0, 0)"
+    );
+    await restartServer();
+    const [[renamed]] = await db.query("SELECT category FROM stock_supply_items WHERE id = ?", [legacy.insertId]);
+    assert.equal(renamed.category, "Operasional");
+    await restartServer();
+    const [[kept]] = await db.query("SELECT category FROM stock_supply_items WHERE id = ?", [legacy.insertId]);
+    assert.equal(kept.category, "Operasional", "a restart must not turn Operasional into Perlengkapan");
+    await db.query("DELETE FROM stock_supply_items WHERE id = ?", [legacy.insertId]);
+
     // Put them back for the tests after this one.
     await db.query("INSERT INTO categories SET ?", [addOns]);
     await db.query("UPDATE stock_raw_items SET is_active = ? WHERE name = 'ESPRESSO'", [espresso.is_active]);
@@ -3100,7 +3112,7 @@ describe("regressions", () => {
 
     // Barang Lainnya take a merk the same way.
     const supply = await buy("/api/shopping/supply-purchases", "merk-supply-0000001", [
-      { itemName: "Pulpen Merk", category: "Lain-lain", merkName: "Joyko", quantity: 12, unitPrice: 2000 },
+      { itemName: "Pulpen Merk", category: "Operasional", merkName: "Joyko", quantity: 12, unitPrice: 2000 },
     ]);
     assert.equal(supply.status, 201, JSON.stringify(supply.body));
     assert.equal((await notasOf("/api/shopping/supply-purchases", "Joyko"))[0].items[0].merkName, "Joyko");
@@ -3279,7 +3291,7 @@ describe("regressions", () => {
       notas.body.data.notas.map((row) => [row.id, row.total, row.items.length]),
       [[draft.body.data.id, 115450, 1]]
     );
-    assert.equal((await request("GET", "/api/shopping/supply-purchases/notas?category=Operasional", { as: "admin" })).status, 400);
+    assert.equal((await request("GET", "/api/shopping/supply-purchases/notas?category=Lain-lain", { as: "admin" })).status, 400);
     // The summary cards of the Belanja page, for kasir too.
     const summary = await request("GET", "/api/shopping/summary", { as: "cashier" });
     assert.equal(summary.status, 200);

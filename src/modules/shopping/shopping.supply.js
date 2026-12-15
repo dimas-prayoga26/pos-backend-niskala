@@ -67,7 +67,7 @@ const SUPPLY_NOTA = {
   stockMissingMessage: "Barang lainnya tidak ditemukan.",
   // The form asks no unit: a line takes its item's unit, a new item pcs.
   defaultUnit: DEFAULT_SUPPLY_UNIT,
-  // The Belanja tabs (Peralatan, Perlengkapan, Promosi, Lain-lain).
+  // The Belanja tabs (Peralatan, Perlengkapan, Promosi, Operasional).
   categories: SUPPLY_CATEGORIES,
   checkNewItem,
   // A line keeps the category of its item; a new name brings its own.
@@ -93,7 +93,7 @@ const createSupplyShoppingService = (db, { receiptDir } = {}) => {
   // Same shape as the bahan baku history (shopping.service list), so the
   // dashboard shows both with the same table: one group per item, its
   // purchases newest first. They have no activity log. category (the Belanja
-  // tabs Peralatan, Perlengkapan, Promosi, Lain-lain) keeps the items of one
+  // tabs Peralatan, Perlengkapan, Promosi, Operasional) keeps the items of one
   // kategori: the item's current one, else the one saved on the line.
   // itemId keeps one barang: its detail opened from a line of the Per Nota history.
   // from/to keep a period (dateRange).
