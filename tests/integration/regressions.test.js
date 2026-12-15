@@ -2862,6 +2862,47 @@ describe("regressions", () => {
     assert.equal((await request("GET", attachment.url, { as: "admin" })).status, 404);
   });
 
+  it("adds up the belanja paid from each sumber dana since a date for Dana Keluar", async () => {
+    const spendingFrom = async (from) => {
+      const res = await request("GET", `/api/payment-source/spending?from=${from}`, { as: "admin" });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return new Map(res.body.data.map((row) => [row.paymentSourceId, row.total]));
+    };
+    const [kasir, rekening] = (await request("GET", "/api/payment-source", { as: "admin" })).body.data;
+    const before = await spendingFrom("2026-11-15");
+    const buy = (path, requestId, date, paymentSourceId, items, extra = {}) =>
+      request("POST", path, {
+        as: "admin",
+        body: { requestId, date, suplierName: "Toko Dana", paymentSourceId, items, ...extra },
+      });
+
+    // Counted: posted notas dated from the 15th, bahan baku and barang Lainnya.
+    assert.equal((await buy("/api/shopping/purchases", "dana-keluar-0001", "2026-11-15", kasir.id, [
+      { itemName: "Gula Dana", quantity: 1000, unit: "gr", unitPrice: 15 },
+    ])).status, 201);
+    assert.equal((await buy("/api/shopping/supply-purchases", "dana-keluar-0002", "2026-11-20", rekening.id, [
+      { itemName: "Lap Dana", category: "Perlengkapan", quantity: 2, unit: "pcs", unitPrice: 5000 },
+    ])).status, 201);
+    // Not counted: the day before, and a draft.
+    assert.equal((await buy("/api/shopping/purchases", "dana-keluar-0003", "2026-11-14", kasir.id, [
+      { itemName: "Gula Dana", quantity: 1000, unit: "gr", unitPrice: 15 },
+    ])).status, 201);
+    const draft = await buy("/api/shopping/purchases", "dana-keluar-0004", "2026-11-16", kasir.id, [
+      { itemName: "Gula Dana", quantity: 1000, unit: "gr", unitPrice: 15 },
+    ], { status: "draft" });
+    assert.equal(draft.status, 201);
+
+    const after = await spendingFrom("2026-11-15");
+    assert.equal((after.get(kasir.id) || 0) - (before.get(kasir.id) || 0), 15000);
+    assert.equal((after.get(rekening.id) || 0) - (before.get(rekening.id) || 0), 10000);
+
+    assert.equal((await request("GET", "/api/payment-source/spending?from=2026-02-30", { as: "admin" })).status, 400);
+    assert.equal((await request("GET", "/api/payment-source/spending", { as: "admin" })).status, 400);
+    assert.equal((await request("GET", "/api/payment-source/spending?from=2026-12-01", { as: "cashier" })).status, 403);
+    // Later tests list drafts: this one goes.
+    assert.equal((await request("DELETE", `/api/shopping/purchases/${draft.body.data.id}`, { as: "admin" })).status, 200);
+  });
+
   it("keeps the merk of each purchase line, new or chosen, for bahan baku and lainnya", async () => {
     const buy = (path, requestId, items, extra = {}) =>
       request("POST", path, {
@@ -3680,17 +3721,7 @@ describe("regressions", () => {
     }
   });
 
-  it("adds up today's bahan baku used by sales and Catat Masak for Terpakai Hari Ini, most rupiah first", async (t) => {
-    const usageToday = async () => {
-      const res = await request("GET", "/api/stock-item/usage/today", { as: "cashier" });
-      assert.equal(res.status, 200, JSON.stringify(res.body));
-      return res.body.data;
-    };
-    const mine = (usage) =>
-      usage.items
-        .filter((item) => item.name.endsWith(" Pakai"))
-        .map(({ name, unit, quantity, cost }) => ({ name, unit, quantity, cost }));
-    const before = await usageToday();
+  it("shows each bahan baku's Terakhir Dipakai and its Riwayat Pakai, the stock left each day worked back from today", async (t) => {
     // Earlier tests closed today with a daily recap, which refuses new orders:
     // it steps aside for this test and comes back after.
     const [todayRecaps] = await db.query("SELECT id FROM daily_recaps WHERE recap_date = CURDATE()");
@@ -3703,31 +3734,56 @@ describe("regressions", () => {
         await db.query("UPDATE daily_recaps SET recap_date = DATE_ADD(recap_date, INTERVAL 40 YEAR) WHERE id IN (?)", [recapIds]);
       }
     });
+    const daysAgo = async (days) =>
+      (await db.query("SELECT DATE_FORMAT(CURDATE() - INTERVAL ? DAY, '%Y-%m-%d') AS day", [days]))[0][0].day;
+    const [today, d1, d2, d3] = await Promise.all([0, 1, 2, 3].map(daysAgo));
 
-    const addRaw = async (name, unit, stock, averageCost) => {
-      const created = await request("POST", "/api/stock-item", { as: "admin", body: { name, category: "Bahan", unit, stock } });
-      await request("PATCH", `/api/stock-item/${created.body.data.id}/cogs`, { as: "admin", body: { averageCost } });
-      return created.body.data.id;
+    const created = await request("POST", "/api/stock-item", {
+      as: "admin",
+      body: { name: "Kopi Riwayat", category: "Bahan", unit: "gr", stock: 1000 },
+    });
+    const kopiId = created.body.data.id;
+    const stockOf = async () => Number((await db.query("SELECT stock FROM stock_raw_items WHERE id = ?", [kopiId]))[0][0].stock);
+    // COGS per gr from now on, so each use's rupiah is known.
+    const setCogs = async (averageCost) =>
+      assert.equal((await request("PATCH", `/api/stock-item/${kopiId}/cogs`, { as: "admin", body: { averageCost } })).status, 200);
+    const buy = async (requestId, items) => {
+      const made = await request("POST", "/api/shopping/purchases", {
+        as: "admin",
+        body: { requestId, date: today, suplierName: "Toko Riwayat", paymentMethod: "Cash", items },
+      });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      const [[nota]] = await db.query(
+        "SELECT p.id, i.id AS line_id FROM history_stock_raw_purchases p JOIN history_stock_raw_purchase_items i ON i.purchase_id = p.id WHERE p.request_id = ? AND i.stock_item_id = ?",
+        [requestId, kopiId]
+      );
+      return nota;
     };
-    const kopiId = await addRaw("Kopi Pakai", "gr", 1000, 200);
-    const gulaId = await addRaw("Gula Pakai", "gr", 5000, 20);
+    // Moves what happened now back by some days, as if it happened then.
+    const shiftNota = async (id, days) => {
+      await db.query(
+        "UPDATE history_stock_raw_purchases SET posted_at = DATE_SUB(posted_at, INTERVAL ? DAY), created_at = DATE_SUB(created_at, INTERVAL ? DAY) WHERE id = ?",
+        [days, days, id]
+      );
+      await db.query("UPDATE history_stock_raw_purchase_item_logs SET created_at = DATE_SUB(created_at, INTERVAL ? DAY) WHERE purchase_id = ?", [days, id]);
+    };
     const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
     const menu = await request("POST", "/api/menu-item", {
       as: "admin",
-      body: { categoryId: category.id, name: "Espresso Pakai", price: 15000, ingredients: [{ stockItemId: kopiId, quantity: 18 }] },
+      body: { categoryId: category.id, name: "Espresso Riwayat", price: 15000, ingredients: [{ stockItemId: kopiId, quantity: 18 }] },
     });
-    const sell = (quantity) =>
-      request("POST", "/api/order", {
+    const sell = async (quantity, days = 0) => {
+      const sold = await request("POST", "/api/order", {
         as: "cashier",
         body: {
-          customerDetails: { name: "Pakai" },
+          customerDetails: { name: "Riwayat" },
           orderType: "Offline",
           orderStatus: "In Progress",
           bills: { total: 15000 * quantity, tax: 0, totalWithTax: 15000 * quantity },
           items: [{
             id: `${category.id}-${menu.body.data.id}`,
             sourceMenuItemId: menu.body.data.id,
-            name: "Espresso Pakai",
+            name: "Espresso Riwayat",
             quantity,
             pricePerQuantity: 15000,
             price: 15000 * quantity,
@@ -3735,41 +3791,199 @@ describe("regressions", () => {
           paymentMethod: "Cash",
         },
       });
+      assert.equal(sold.status, 201, JSON.stringify(sold.body));
+      await db.query("UPDATE orders SET order_date = DATE_SUB(order_date, INTERVAL ? DAY) WHERE id = ?", [days, sold.body.data.id]);
+    };
 
-    // Yesterday's sale does not count, today's does.
-    const yesterday = await sell(1);
-    assert.equal(yesterday.status, 201, JSON.stringify(yesterday.body));
-    await db.query("UPDATE orders SET order_date = DATE_SUB(order_date, INTERVAL 1 DAY) WHERE id = ?", [yesterday.body.data.id]);
-    assert.equal((await sell(2)).status, 201);
-
-    // Cooking uses bahan baku too.
+    // 4 days ago a nota of 500 gr; 3 days ago a nota of 50 gr (deleted
+    // today), a sale of 18 gr and a cooking of 100 gr; 2 days ago a sale of
+    // 36 gr; yesterday a nota of 200 gr (made 300 gr today) and no use; today
+    // a sale of 18 gr and a Stock Opname 28 gr kurang.
+    await shiftNota((await buy("riwayat-pakai-0001", [{ itemName: "Kopi Riwayat", quantity: 500, unit: "gr", unitPrice: 100 }])).id, 4);
+    const notaC = await buy("riwayat-pakai-0002", [
+      { itemName: "Kopi Riwayat", quantity: 50, unit: "gr", unitPrice: 100 },
+      { itemName: "Gula Riwayat", quantity: 50, unit: "gr", unitPrice: 20 },
+    ]);
+    await shiftNota(notaC.id, 3);
+    await setCogs(50);
+    await sell(1, 3);
     const sirup = await request("POST", "/api/stock-item/semi", {
       as: "admin",
-      body: { name: "Sirup Olahan Pakai", unit: "porsi", components: [{ stockItemId: gulaId, quantity: 300 }] },
+      body: { name: "Kopi Olahan Riwayat", unit: "porsi", components: [{ stockItemId: kopiId, quantity: 100 }] },
     });
     assert.equal(sirup.status, 201, JSON.stringify(sirup.body));
     const cooked = await request("POST", `/api/stock-item/semi/${sirup.body.data.id}/productions`, {
       as: "cashier",
-      body: { items: [{ stockItemId: gulaId, quantity: 300 }], portionQuantity: 10 },
+      body: { items: [{ stockItemId: kopiId, quantity: 100 }], portionQuantity: 5 },
     });
     assert.equal(cooked.status, 201, JSON.stringify(cooked.body));
+    await db.query(
+      "UPDATE stock_semi_item_productions SET produced_at = DATE_SUB(produced_at, INTERVAL 3 DAY) WHERE semi_item_id = ?",
+      [sirup.body.data.id]
+    );
+    await sell(2, 2);
+    const notaB = await buy("riwayat-pakai-0003", [{ itemName: "Kopi Riwayat", quantity: 200, unit: "gr", unitPrice: 100 }]);
+    await shiftNota(notaB.id, 1);
+    const edited = await request("PUT", `/api/shopping/purchase-items/${notaB.line_id}`, {
+      as: "admin",
+      body: { quantity: 300, unit: "gr", unitPrice: 100 },
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.equal((await request("DELETE", `/api/shopping/purchase-items/${notaC.line_id}`, { as: "admin" })).status, 200);
+    await setCogs(60);
+    await sell(1);
+    const counted = await request("POST", "/api/stock-item/opnames", {
+      as: "cashier",
+      body: { kind: "raw", counts: [{ itemId: kopiId, actualStock: 1600 }] },
+    });
+    assert.equal(counted.status, 201, JSON.stringify(counted.body));
+    assert.equal(await stockOf(), 1600);
 
-    const after = await usageToday();
-    assert.deepEqual(mine(after), [
-      { name: "Kopi Pakai", unit: "gr", quantity: 36, cost: 7200 },
-      { name: "Gula Pakai", unit: "gr", quantity: 300, cost: 6000 },
-    ]);
-    assert.equal(after.totalCost, before.totalCost + 13200);
-    assert.deepEqual(after.items.map((item) => item.cost), [...after.items.map((item) => item.cost)].sort((a, b) => b - a));
+    const lastUsed = await request("GET", "/api/stock-item/usage/last", { as: "cashier" });
+    assert.equal(lastUsed.status, 200, JSON.stringify(lastUsed.body));
+    assert.deepEqual(lastUsed.body.data.find((row) => row.stockItemId === kopiId), { stockItemId: kopiId, date: today, quantity: 18 });
+    const [[gula]] = await db.query("SELECT id FROM stock_raw_items WHERE name = 'Gula Riwayat'");
+    assert.equal(lastUsed.body.data.some((row) => row.stockItemId === gula.id), false);
 
-    // A sale frozen in gr is shown in the bahan's unit now.
+    const historyOf = async (id) => {
+      const res = await request("GET", `/api/stock-item/${id}/usage-history`, { as: "cashier" });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return res.body.data;
+    };
+    // Stock at the end of each day: 1000 + 500 (4 days ago) + 50 - 18 - 100
+    // = 1432; - 36 = 1396; then + 200 yesterday, and today + 100 - 50 - 18 - 28 = 1600.
+    // Its rupiah at the COGS of the time: Rp 50 / gr, then Rp 60 / gr today.
+    assert.deepEqual(await historyOf(kopiId), {
+      stockItemId: kopiId,
+      name: "Kopi Riwayat",
+      unit: "gr",
+      stock: 1600,
+      isUnlimited: false,
+      history: [
+        { date: today, quantity: 18, cost: 1080, stockAfter: 1600 },
+        { date: d2, quantity: 36, cost: 1800, stockAfter: 1396 },
+        { date: d3, quantity: 118, cost: 5900, stockAfter: 1432 },
+      ],
+    });
+    assert.equal((await historyOf(kopiId)).history.some((row) => row.date === d1), false);
+    assert.deepEqual((await historyOf(gula.id)).history, []);
+
+    // Shown in the bahan's unit now.
     const toKg = await request("PUT", `/api/stock-item/${kopiId}`, {
       as: "admin",
-      body: { name: "Kopi Pakai", category: "Bahan", unit: "kg" },
+      body: { name: "Kopi Riwayat", category: "Bahan", unit: "kg" },
     });
     assert.equal(toKg.status, 200, JSON.stringify(toKg.body));
-    assert.deepEqual(mine(await usageToday())[0], { name: "Kopi Pakai", unit: "kg", quantity: 0.036, cost: 7200 });
+    assert.deepEqual((await historyOf(kopiId)).history, [
+      { date: today, quantity: 0.018, cost: 1080, stockAfter: 1.6 },
+      { date: d2, quantity: 0.036, cost: 1800, stockAfter: 1.396 },
+      { date: d3, quantity: 0.118, cost: 5900, stockAfter: 1.432 },
+    ]);
 
-    assert.equal((await request("GET", "/api/stock-item/usage/today")).status, 401);
+    assert.equal((await request("GET", "/api/stock-item/99999999/usage-history", { as: "cashier" })).status, 404);
+    assert.equal((await request("GET", "/api/stock-item/usage/last")).status, 401);
+    assert.equal((await request("GET", `/api/stock-item/${kopiId}/usage-history`)).status, 401);
+  });
+
+  it("keeps a rekap belanja line (Masuk Stok NULL) out of the stock when it is shown, edited or deleted", async () => {
+    const add = async (body) => {
+      const made = await request("POST", "/api/stock-item", { as: "admin", body: { category: "Bahan", ...body } });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      return made.body.data.id;
+    };
+    const seladaId = await add({ name: "Selada Rekap", unit: "pcs", stock: 5 });
+    const gulaId = await add({ name: "Gula Rekap", unit: "gr", stock: 0 });
+    const stockOf = async (id) => {
+      const [[row]] = await db.query("SELECT unit, stock, stock_value, unit_cost FROM stock_raw_items WHERE id = ?", [id]);
+      return [row.unit, Number(row.stock), Number(row.stock_value), Number(row.unit_cost)];
+    };
+    const seladaBefore = await stockOf(seladaId);
+    const made = await request("POST", "/api/shopping/purchases", {
+      as: "admin",
+      body: {
+        requestId: "rekap-null-stock-0001",
+        date: "2026-12-08",
+        suplierName: "Pasar Rekap",
+        paymentSourceId: 1,
+        shippingCost: 2000,
+        items: [
+          { stockItemId: seladaId, quantity: 1, unit: "pcs", unitPrice: 10000 },
+          { stockItemId: gulaId, quantity: 200, unit: "gr", unitPrice: 50 },
+        ],
+      },
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const [[seladaLine], [gulaLine]] = (
+      await db.query("SELECT * FROM history_stock_raw_purchase_items WHERE purchase_id = ? ORDER BY id", [made.body.data.id])
+    )[0].map((row) => [row]);
+    // As the rekap import records it: spending only, the stock as it was.
+    await db.query("UPDATE history_stock_raw_purchase_items SET stock_quantity = NULL WHERE id = ?", [seladaLine.id]);
+    await db.query("UPDATE stock_raw_items SET stock = ?, stock_value = ?, unit_cost = ? WHERE id = ?", [...seladaBefore.slice(1), seladaId]);
+
+    const notas = await request("GET", "/api/shopping/purchases/notas?search=Pasar%20Rekap", { as: "cashier" });
+    assert.deepEqual(notas.body.data.notas[0].items.map((row) => [row.itemName, row.stockQuantity]), [["Selada Rekap", null], ["Gula Rekap", 200]]);
+    const perItem = (await request("GET", "/api/shopping/purchases?search=Selada%20Rekap", { as: "admin" })).body.data;
+    assert.equal(perItem.itemGroups[0].histories[0].stockQuantity, null);
+
+    // A regular line still needs its satuan; a rekap line may keep none.
+    const noUnit = await request("PUT", `/api/shopping/purchase-items/${gulaLine.id}`, {
+      as: "admin",
+      body: { quantity: 200, unit: "", unitPrice: 50 },
+    });
+    assert.equal(noUnit.status, 400);
+    assert.match(noUnit.body.message, /Satuan wajib diisi/);
+    const noGramasi = await request("PUT", `/api/shopping/purchase-items/${gulaLine.id}`, {
+      as: "admin",
+      body: { quantity: 0, unit: "gr", unitPrice: 10000, total: 10000 },
+    });
+    assert.equal(noGramasi.status, 400);
+    assert.match(noGramasi.body.message, /Qty tidak valid/);
+
+    const gulaBefore = await stockOf(gulaId);
+    const edited = await request("PUT", `/api/shopping/purchase-items/${seladaLine.id}`, {
+      as: "admin",
+      body: { quantity: 2, unit: "", unitPrice: 6000, total: 12000 },
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.deepEqual(await stockOf(seladaId), seladaBefore);
+    const [[afterEdit]] = await db.query("SELECT quantity, unit, total, stock_quantity FROM history_stock_raw_purchase_items WHERE id = ?", [seladaLine.id]);
+    assert.deepEqual([Number(afterEdit.quantity), afterEdit.unit, Number(afterEdit.total), afterEdit.stock_quantity], [2, "pcs", 12000, null]);
+    // Its larger share of the ongkir comes off the gula line, whose stock value follows.
+    const [[gulaAfter]] = await db.query("SELECT cost_total FROM history_stock_raw_purchase_items WHERE id = ?", [gulaLine.id]);
+    assert.equal(Number(gulaAfter.cost_total) < Number(gulaLine.cost_total), true);
+    assert.deepEqual(await stockOf(gulaId), [
+      "gr",
+      gulaBefore[1],
+      Math.round((gulaBefore[2] + Number(gulaAfter.cost_total) - Number(gulaLine.cost_total)) * 100) / 100,
+      Math.round((gulaBefore[2] + Number(gulaAfter.cost_total) - Number(gulaLine.cost_total)) / gulaBefore[1]),
+    ]);
+
+    // Its gramasi not known: 0, the harga satuan its total.
+    const unknown = await request("PUT", `/api/shopping/purchase-items/${seladaLine.id}`, {
+      as: "admin",
+      body: { quantity: 0, unit: "", unitPrice: 12000, total: 12000 },
+    });
+    assert.equal(unknown.status, 200, JSON.stringify(unknown.body));
+    assert.deepEqual(
+      [unknown.body.data.quantity, unknown.body.data.unit, unknown.body.data.unitPrice, unknown.body.data.total, unknown.body.data.stockQuantity],
+      [0, "pcs", 12000, 12000, null]
+    );
+    assert.deepEqual(await stockOf(seladaId), seladaBefore);
+
+    // gr on a bahan counted in pcs weighs it, except from a rekap line.
+    const weighed = await request("PUT", `/api/shopping/purchase-items/${seladaLine.id}`, {
+      as: "admin",
+      body: { quantity: 250, unit: "gr", unitPrice: 48, total: 12000 },
+    });
+    assert.equal(weighed.status, 200, JSON.stringify(weighed.body));
+    assert.deepEqual(await stockOf(seladaId), seladaBefore);
+    assert.equal(weighed.body.data.stockQuantity, null);
+
+    const balanceBefore = (await request("GET", "/api/payment-source", { as: "admin" })).body.data[0].balance;
+    const removed = await request("DELETE", `/api/shopping/purchase-items/${seladaLine.id}`, { as: "admin" });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.deepEqual(await stockOf(seladaId), seladaBefore);
+    const balanceAfter = (await request("GET", "/api/payment-source", { as: "admin" })).body.data[0].balance;
+    assert.equal(balanceAfter - balanceBefore, 12000);
   });
 });

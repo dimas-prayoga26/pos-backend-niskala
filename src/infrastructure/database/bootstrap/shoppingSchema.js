@@ -50,13 +50,19 @@ const ensureShoppingSchema = async (db) => {
     unit VARCHAR(30) NOT NULL,
     unit_price DECIMAL(14,2) NOT NULL,
     total DECIMAL(14,2) NOT NULL,
-    stock_quantity DECIMAL(12,2) NOT NULL,
+    stock_quantity DECIMAL(12,2) NULL,
     stock_unit VARCHAR(30) NOT NULL,
     stock_unit_cost INT NOT NULL DEFAULT 0,
     stock_value_after DECIMAL(14,2) NOT NULL DEFAULT 0,
     FOREIGN KEY (purchase_id) REFERENCES history_stock_raw_purchases(id) ON DELETE CASCADE,
     FOREIGN KEY (stock_item_id) REFERENCES stock_raw_items(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`);
+  // Masuk Stok is NULL on a line kept as spending only (rekap belanja): it
+  // never moved the stock. 0 still means nothing came in.
+  const [[stockQuantityColumn]] = await db.query("SHOW COLUMNS FROM history_stock_raw_purchase_items LIKE 'stock_quantity'");
+  if (stockQuantityColumn && stockQuantityColumn.Null === "NO") {
+    await db.query("ALTER TABLE history_stock_raw_purchase_items MODIFY COLUMN stock_quantity DECIMAL(12,2) NULL");
+  }
   await db.query(`CREATE TABLE IF NOT EXISTS history_stock_raw_purchase_item_logs (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     purchase_item_id INT UNSIGNED NULL,
@@ -115,7 +121,7 @@ const ensureShoppingSchema = async (db) => {
     JOIN (
       SELECT stock_item_id, SUM(total) / NULLIF(SUM(stock_quantity), 0) AS unit_cost
       FROM history_stock_raw_purchase_items
-      WHERE stock_item_id IS NOT NULL
+      WHERE stock_item_id IS NOT NULL AND stock_quantity IS NOT NULL
       GROUP BY stock_item_id
     ) purchase_costs ON purchase_costs.stock_item_id = si.id
     SET

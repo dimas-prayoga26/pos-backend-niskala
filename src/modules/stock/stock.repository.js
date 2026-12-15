@@ -227,64 +227,203 @@ const findSemiItemNames = async (id) => {
   return rows.map((row) => row.name);
 };
 
-// Bahan baku used on a day (YYYY-MM-DD): sold (the recipe lines frozen on each
-// nota, order_item_costs, per portion) and cooked (Catat Masak lines). A
-// wastage is not a use. { totalCost, items: [{ stockItemId, name, unit,
-// quantity, cost }] }, most rupiah first. The quantity is in the bahan's unit
-// now; a line in a unit that no longer converts to it (Konversi Satuan with
-// its own isi after the sale) adds its cost only.
-const findUsageOn = async (date) => {
-  const [[soldRows], [cookedRows]] = await Promise.all([
-    pool.query(
-      `SELECT c.stock_item_id, c.unit, SUM(c.quantity * oi.quantity) AS quantity, SUM(c.cost * oi.quantity) AS cost
-       FROM order_item_costs c
-       JOIN order_items oi ON oi.id = c.order_item_id
-       JOIN orders o ON o.id = oi.order_id
-       WHERE c.stock_item_id IS NOT NULL
-         AND o.order_date >= ? AND o.order_date < DATE_ADD(?, INTERVAL 1 DAY)
-       GROUP BY c.stock_item_id, c.unit`,
-      [date, date]
-    ),
-    pool.query(
-      `SELECT pi.stock_item_id, pi.unit, SUM(pi.quantity) AS quantity, SUM(pi.cost) AS cost
-       FROM stock_semi_item_production_items pi
-       JOIN stock_semi_item_productions p ON p.id = pi.production_id
-       WHERE pi.stock_item_id IS NOT NULL
-         AND p.produced_at >= ? AND p.produced_at < DATE_ADD(?, INTERVAL 1 DAY)
-       GROUP BY pi.stock_item_id, pi.unit`,
-      [date, date]
-    ),
-  ]);
-  const lines = [...soldRows, ...cookedRows];
-  if (!lines.length) return { totalCost: 0, items: [] };
+// A bahan baku is used by sales (the recipe lines frozen on each nota,
+// order_item_costs, per portion) and by Catat Masak (the cooking's lines); a
+// wastage is not a use. Days are YYYY-MM-DD; quantities are turned into the
+// bahan's unit now (a line in a unit that no longer converts to it, after a
+// Konversi Satuan with its own isi, counts for nothing); cost is the rupiah
+// frozen on the sale or cooking.
+const SALES_BY_DAY = `SELECT c.stock_item_id, DATE_FORMAT(o.order_date, '%Y-%m-%d') AS day, c.unit,
+    SUM(c.quantity * oi.quantity) AS quantity, SUM(c.cost * oi.quantity) AS cost
+  FROM order_item_costs c
+  JOIN order_items oi ON oi.id = c.order_item_id
+  JOIN orders o ON o.id = oi.order_id`;
+const COOKING_BY_DAY = `SELECT pi.stock_item_id, DATE_FORMAT(p.produced_at, '%Y-%m-%d') AS day, pi.unit,
+    SUM(pi.quantity) AS quantity, SUM(pi.cost) AS cost
+  FROM stock_semi_item_production_items pi
+  JOIN stock_semi_item_productions p ON p.id = pi.production_id`;
 
-  const [bahan] = await pool.query("SELECT id, name, unit FROM stock_raw_items WHERE id IN (?)", [
-    [...new Set(lines.map((line) => line.stock_item_id))],
-  ]);
-  const usage = new Map(
-    bahan.map((row) => [row.id, { stockItemId: row.id, name: row.name, unit: row.unit, quantity: 0, cost: 0 }])
+const inUnit = (quantity, fromUnit, toUnit) => {
+  const from = unitKey(fromUnit);
+  const to = unitKey(toUnit);
+  const value = Number(quantity) || 0;
+  if (from === to) return value;
+  return areConvertible(from, to) ? convertBetweenUnits(value, from, to) : 0;
+};
+const roundQuantity = (value) => Math.round(value * 1000) / 1000;
+const parseLogData = (value) => {
+  if (!value) return {};
+  if (typeof value === "object") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
+};
+
+// Terakhir Dipakai on Bahan Baku: per bahan ever used, its last day of use
+// and how much it used that day. [{ stockItemId, date, quantity }]
+const findLastUsed = async () => {
+  const [rows] = await pool.query(
+    `SELECT u.stock_item_id, u.day, u.unit, SUM(u.quantity) AS quantity, s.unit AS item_unit
+     FROM (
+       ${SALES_BY_DAY} WHERE c.stock_item_id IS NOT NULL GROUP BY c.stock_item_id, day, c.unit
+       UNION ALL
+       ${COOKING_BY_DAY} WHERE pi.stock_item_id IS NOT NULL GROUP BY pi.stock_item_id, day, pi.unit
+     ) u
+     JOIN stock_raw_items s ON s.id = u.stock_item_id
+     JOIN (
+       SELECT stock_item_id, MAX(day) AS day FROM (
+         SELECT c.stock_item_id, DATE_FORMAT(MAX(o.order_date), '%Y-%m-%d') AS day
+         FROM order_item_costs c
+         JOIN order_items oi ON oi.id = c.order_item_id
+         JOIN orders o ON o.id = oi.order_id
+         WHERE c.stock_item_id IS NOT NULL
+         GROUP BY c.stock_item_id
+         UNION ALL
+         SELECT pi.stock_item_id, DATE_FORMAT(MAX(p.produced_at), '%Y-%m-%d')
+         FROM stock_semi_item_production_items pi
+         JOIN stock_semi_item_productions p ON p.id = pi.production_id
+         WHERE pi.stock_item_id IS NOT NULL
+         GROUP BY pi.stock_item_id
+       ) d GROUP BY stock_item_id
+     ) last ON last.stock_item_id = u.stock_item_id AND last.day = u.day
+     GROUP BY u.stock_item_id, u.day, u.unit, s.unit`
   );
-  lines.forEach((line) => {
-    const item = usage.get(line.stock_item_id);
-    if (!item) return;
-    const from = unitKey(line.unit);
-    const to = unitKey(item.unit);
-    const quantity = Number(line.quantity) || 0;
-    if (from === to) item.quantity += quantity;
-    else if (areConvertible(from, to)) item.quantity += convertBetweenUnits(quantity, from, to);
-    item.cost += Number(line.cost) || 0;
+  const lastUsed = new Map();
+  rows.forEach((row) => {
+    const entry = lastUsed.get(row.stock_item_id) || { stockItemId: row.stock_item_id, date: row.day, quantity: 0 };
+    entry.quantity += inUnit(row.quantity, row.unit, row.item_unit);
+    lastUsed.set(row.stock_item_id, entry);
   });
+  return [...lastUsed.values()].map((entry) => ({ ...entry, quantity: roundQuantity(entry.quantity) }));
+};
 
-  const items = [...usage.values()]
-    .map((item) => ({
-      ...item,
-      quantity: Math.round(item.quantity * 1000) / 1000,
-      cost: Math.round(item.cost * 100) / 100,
-    }))
-    .filter((item) => item.quantity > 0 || item.cost > 0)
-    .sort((a, b) => b.cost - a.cost || b.quantity - a.quantity || a.name.localeCompare(b.name));
-  const totalCost = Math.round(items.reduce((total, item) => total + item.cost, 0) * 100) / 100;
-  return { totalCost, items };
+// Riwayat Pakai of one bahan baku: its last `days` days of use, newest first,
+// each with what it used (quantity and its rupiah, cost) and the stock left at
+// the end of that day. The stock
+// is not kept per day, so it is worked back from today's stock through every
+// change after that day: belanja posted (each line as first posted, then its
+// edits and deletion from the line logs), sales, cooking, Buang and Stock
+// Opname. A Bebas Stok bahan has no stock to show (stockAfter null). Null when
+// there is no such bahan.
+const findUsageHistory = async (id, { days = 5 } = {}) => {
+  const [[item]] = await pool.query(
+    "SELECT id, name, unit, stock, is_unlimited FROM stock_raw_items WHERE id = ?",
+    [id]
+  );
+  if (!item) return null;
+
+  const [[soldRows], [cookedRows]] = await Promise.all([
+    pool.query(`${SALES_BY_DAY} WHERE c.stock_item_id = ? GROUP BY c.stock_item_id, day, c.unit`, [id]),
+    pool.query(`${COOKING_BY_DAY} WHERE pi.stock_item_id = ? GROUP BY pi.stock_item_id, day, pi.unit`, [id]),
+  ]);
+  const usedByDay = new Map();
+  const costByDay = new Map();
+  [...soldRows, ...cookedRows].forEach((row) => {
+    usedByDay.set(row.day, (usedByDay.get(row.day) || 0) + inUnit(row.quantity, row.unit, item.unit));
+    costByDay.set(row.day, (costByDay.get(row.day) || 0) + (Number(row.cost) || 0));
+  });
+  const usedDays = [...usedByDay.keys()].sort().reverse().slice(0, days);
+  const result = {
+    stockItemId: item.id,
+    name: item.name,
+    unit: item.unit,
+    stock: Number(item.stock),
+    isUnlimited: Boolean(item.is_unlimited),
+    history: usedDays.map((date) => ({
+      date,
+      quantity: roundQuantity(usedByDay.get(date)),
+      cost: Math.round(costByDay.get(date) * 100) / 100,
+      stockAfter: null,
+    })),
+  };
+  if (!usedDays.length || item.is_unlimited) return result;
+
+  // Every change of the stock after the oldest day shown: [day, change].
+  const since = usedDays[usedDays.length - 1];
+  const changes = [...usedByDay].filter(([day]) => day > since).map(([day, used]) => [day, -used]);
+  const [[lines], [logs], [wastes], [opnames]] = await Promise.all([
+    pool.query(
+      `SELECT i.id, i.stock_quantity, i.stock_unit, DATE_FORMAT(p.posted_at, '%Y-%m-%d') AS posted_day,
+              DATE_FORMAT(p.posted_at, '%Y-%m-%d %H:%i:%s') AS posted_at
+       FROM history_stock_raw_purchase_items i
+       JOIN history_stock_raw_purchases p ON p.id = i.purchase_id
+       WHERE i.stock_item_id = ? AND p.status = 'posted' AND p.posted_at IS NOT NULL`,
+      [id]
+    ),
+    pool.query(
+      `SELECT l.purchase_item_id, l.action, l.old_data, l.new_data, DATE_FORMAT(l.created_at, '%Y-%m-%d') AS day,
+              DATE_FORMAT(p.posted_at, '%Y-%m-%d') AS posted_day,
+              DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
+              DATE_FORMAT(p.posted_at, '%Y-%m-%d %H:%i:%s') AS posted_at
+       FROM history_stock_raw_purchase_item_logs l
+       JOIN history_stock_raw_purchases p ON p.id = l.purchase_id
+       WHERE l.stock_item_id = ? AND l.action IN ('edit', 'delete') AND p.status = 'posted'`,
+      [id]
+    ),
+    pool.query(
+      `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, unit, SUM(quantity) AS quantity
+       FROM history_stock_raw_wastes WHERE stock_item_id = ? AND created_at >= DATE_ADD(?, INTERVAL 1 DAY)
+       GROUP BY day, unit`,
+      [id, since]
+    ),
+    pool.query(
+      `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, unit, SUM(difference) AS difference
+       FROM history_stock_raw_opnames WHERE stock_item_id = ? AND created_at >= DATE_ADD(?, INTERVAL 1 DAY)
+       GROUP BY day, unit`,
+      [id, since]
+    ),
+  ]);
+
+  // A purchase line adds its quantity as first posted; edits made after the
+  // posting and its deletion change the stock on their own day. A deleted
+  // line's logs lose purchase_item_id (ON DELETE SET NULL), so lines are told
+  // apart by the id in their snapshots.
+  const lineChanges = new Map();
+  const lineOf = (lineId) => {
+    if (!lineChanges.has(lineId)) lineChanges.set(lineId, { edits: 0, posted: null, deleted: null });
+    return lineChanges.get(lineId);
+  };
+  logs
+    .filter((log) => log.created_at >= log.posted_at)
+    .forEach((log) => {
+      const before = parseLogData(log.old_data);
+      const after = parseLogData(log.new_data);
+      const line = lineOf(before.id ?? after.id ?? log.purchase_item_id);
+      line.posted = log.posted_day;
+      if (log.action === "edit") {
+        const change =
+          inUnit(after.stockQuantity, after.stockUnit, item.unit) - inUnit(before.stockQuantity, before.stockUnit, item.unit);
+        line.edits += change;
+        changes.push([log.day, change]);
+      } else {
+        const removed = inUnit(before.stockQuantity, before.stockUnit, item.unit);
+        line.deleted = removed;
+        changes.push([log.day, -removed]);
+      }
+    });
+  lines.forEach((row) => {
+    const line = lineOf(row.id);
+    line.posted = row.posted_day;
+    line.current = inUnit(row.stock_quantity, row.stock_unit, item.unit);
+  });
+  lineChanges.forEach((line) => {
+    const final = line.deleted ?? line.current ?? 0;
+    changes.push([line.posted, final - line.edits]);
+  });
+  wastes.forEach((row) => changes.push([row.day, -inUnit(row.quantity, row.unit, item.unit)]));
+  // difference = system - actual: a count below the system took stock away.
+  opnames.forEach((row) => changes.push([row.day, -inUnit(row.difference, row.unit, item.unit)]));
+
+  const stock = Number(item.stock);
+  result.history = result.history.map((entry) => ({
+    ...entry,
+    stockAfter: roundQuantity(
+      stock - changes.filter(([day]) => day > entry.date).reduce((total, [, change]) => total + change, 0)
+    ),
+  }));
+  return result;
 };
 
 // Bahan Resep on or off; null when there is no such bahan.
@@ -401,7 +540,8 @@ module.exports = {
   findById,
   findRecipeMenuNames,
   findSemiItemNames,
-  findUsageOn,
+  findLastUsed,
+  findUsageHistory,
   getStockStatus,
   isHiddenName,
   isSemiItemName,

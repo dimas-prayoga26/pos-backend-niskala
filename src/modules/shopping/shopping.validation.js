@@ -83,6 +83,10 @@ const stockQuantityOf = ({ quantity, unit: lineUnit, packSize, packUnit }, stock
   packSize
     ? convertQuantity(round3(quantity * packSize), packUnit || stockUnit, stockUnit)
     : convertQuantity(quantity, lineUnit, stockUnit);
+// A line kept as spending only (rekap belanja) has no stock quantity (NULL):
+// it never moved the stock, unlike a line that brought in 0.
+const isSpendingOnly = line => line.stock_quantity == null;
+const stockQuantityValue = value => (value == null ? null : Number(value));
 // Harga total of a line (optional): kept as typed, so a price per gr or ml
 // with more than 2 decimals does not change it (19.000 ml for Rp 8.000).
 const totalOf = item =>
@@ -127,8 +131,9 @@ const merkPatchOf = body => {
   const merk = merkOf(body);
   return { merk: merk.merkId || merk.merkName ? merk : null };
 };
-const normalizeItemPatch = (body, { unitRequired = true } = {}) => ({
-  quantity: number(body?.quantity, 0.001, 999999999, 3, "Qty"),
+// spendingOnly: a rekap belanja line, whose gramasi may be 0 (not known).
+const normalizeItemPatch = (body, { unitRequired = true, spendingOnly = false } = {}) => ({
+  quantity: number(body?.quantity, spendingOnly ? 0 : 0.001, 999999999, 3, "Qty"),
   ...(unitRequired || body?.unit ? { unit: unit(body?.unit) } : {}),
   ...(body && "packSize" in body
     ? { packSize: body.packSize == null || body.packSize === "" ? null : number(body.packSize, 0.001, 1000000, 3, "Isi per kemasan") }
@@ -147,4 +152,6 @@ module.exports = {
   number,
   round3,
   stockQuantityOf,
+  stockQuantityValue,
+  isSpendingOnly,
 };

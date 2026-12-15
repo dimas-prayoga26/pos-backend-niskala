@@ -165,7 +165,8 @@ CREATE TABLE IF NOT EXISTS history_stock_raw_purchase_items (
   unit_price DECIMAL(14,2) NOT NULL,
   total DECIMAL(14,2) NOT NULL,
   cost_total DECIMAL(14,2) NOT NULL DEFAULT 0,
-  stock_quantity DECIMAL(12,2) NOT NULL,
+  -- NULL: kept as spending only (rekap belanja), never moved the stock.
+  stock_quantity DECIMAL(12,2) NULL,
   stock_unit VARCHAR(30) NOT NULL,
   stock_unit_cost INT NOT NULL DEFAULT 0,
   stock_value_after DECIMAL(14,2) NOT NULL DEFAULT 0,

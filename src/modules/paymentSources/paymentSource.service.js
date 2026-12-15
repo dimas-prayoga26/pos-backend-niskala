@@ -131,7 +131,27 @@ const createPaymentSourceService = (db) => {
     };
   };
 
-  return { findById, list, listMutations, recordMutation, save };
+  // Dana Keluar of Metrik → Sumber Dana: per source, the belanja paid from it
+  // (posted notas of bahan baku and barang Lainnya, their grand total) dated
+  // from `from` (YYYY-MM-DD). [{ paymentSourceId, total }]
+  const spending = async ({ from } = {}) => {
+    from = dateKey(from, "Tanggal mulai");
+    const [rows] = await db.query(
+      `SELECT payment_source_id, SUM(total) AS total FROM (
+         SELECT payment_source_id, total FROM history_stock_raw_purchases
+         WHERE status = 'posted' AND payment_source_id IS NOT NULL AND purchase_date >= ?
+         UNION ALL
+         SELECT payment_source_id, total FROM history_stock_supply_purchases
+         WHERE status = 'posted' AND payment_source_id IS NOT NULL AND purchase_date >= ?
+       ) belanja
+       GROUP BY payment_source_id
+       ORDER BY payment_source_id`,
+      [from, from]
+    );
+    return rows.map((row) => ({ paymentSourceId: row.payment_source_id, total: Number(row.total || 0) }));
+  };
+
+  return { findById, list, listMutations, recordMutation, save, spending };
 };
 
 module.exports = { ...createPaymentSourceService(pool), createPaymentSourceService };

@@ -13,6 +13,11 @@ const getPaymentSources = asyncHandler(async (req, res) => {
   res.json({ success: true, data: admin ? data : data.map((source) => ({ ...source, balance: null })) });
 });
 
+// Belanja per source from ?from=YYYY-MM-DD (Dana Keluar, admins).
+const getPaymentSourceSpending = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await PaymentSource.spending({ from: req.query.from }) });
+});
+
 const addPaymentSource = asyncHandler(async (req, res) => {
   const data = await PaymentSource.save({ name: req.body?.name, isActive: req.body?.isActive !== false });
   notify("payment-source-created");
@@ -44,6 +49,7 @@ module.exports = {
   addPaymentSource,
   addPaymentSourceMutation,
   getPaymentSourceMutations,
+  getPaymentSourceSpending,
   getPaymentSources,
   updatePaymentSource,
 };

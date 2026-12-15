@@ -5,7 +5,6 @@ const { isDuplicateEntryError } = require("../../shared/utils/dbErrors");
 const { toTitleName } = require("../../shared/utils/names");
 const StockItem = require("./stock.repository");
 const { isSupplyItemName } = require("./supply.repository");
-const { todayKey } = require("../../shared/utils/validate");
 
 const toNonNegativeNumber = (value) => Math.max(Number(value) || 0, 0);
 
@@ -55,10 +54,18 @@ const getStockItems = asyncHandler(async (_req, res) => {
   res.status(200).json({ success: true, data: stockItems });
 });
 
-// Terpakai Hari Ini on Bahan Baku: what today's sales and cooking used.
-const getStockUsageToday = asyncHandler(async (_req, res) => {
-  const date = todayKey();
-  res.status(200).json({ success: true, data: { date, ...(await StockItem.findUsageOn(date)) } });
+// Terakhir Dipakai on Bahan Baku: per bahan, its last day of use by sales or
+// Catat Masak and how much it used that day.
+const getStockLastUsed = asyncHandler(async (_req, res) => {
+  res.status(200).json({ success: true, data: await StockItem.findLastUsed() });
+});
+
+// Riwayat Pakai of one bahan baku: its last 5 days of use, each with what it
+// used and the stock left at the end of the day.
+const getStockUsageHistory = asyncHandler(async (req, res, next) => {
+  const history = await StockItem.findUsageHistory(Number(req.params.id));
+  if (!history) return next(createHttpError(404, "Bahan tidak ditemukan."));
+  res.status(200).json({ success: true, data: history });
 });
 
 const addStockItem = asyncHandler(async (req, res, next) => {
@@ -230,7 +237,8 @@ const deleteStockItem = asyncHandler(async (req, res, next) => {
 module.exports = {
   addStockItem,
   deleteStockItem,
-  getStockUsageToday,
+  getStockLastUsed,
+  getStockUsageHistory,
   getStockItems,
   updateStockCogs,
   updateStockRecipeUse,
