@@ -1,6 +1,8 @@
 // Order lifecycle. Creating or deleting an order moves ingredient stock in the
 // same transaction; orders on a date that has a daily recap are read-only.
 const { pool } = require("../../infrastructure/database/pool");
+const logger = require("../../shared/logger");
+const { syncOrderIncome } = require("../paymentSources/paymentSource.orderIncome");
 const { resolveOrderBundleChoices } = require("../menu/menu.bundles");
 const { resolveOrderIngredientSwaps } = require("../menu/menu.ingredientSwaps");
 const {
@@ -189,6 +191,16 @@ const create = async (requestedOrder) => {
       }
     }
 
+    // Saldo masuk of its payment source (Uang Tunai / Rek. Penjualan). A
+    // ledger problem must not stop the sale: undone alone and logged.
+    await connection.query("SAVEPOINT order_income");
+    try {
+      await syncOrderIncome(connection, orderId);
+    } catch (error) {
+      await connection.query("ROLLBACK TO SAVEPOINT order_income");
+      logger.error("Saldo masuk penjualan gagal dicatat", { orderId, error: error.message });
+    }
+
     await connection.commit();
     return await Order.findById(orderId);
   } catch (error) {
@@ -219,17 +231,30 @@ const updateStatus = (id, orderStatus) =>
     return Order.findById(id);
   });
 
-const updateCateringPaidStatus = (id, isPaid) =>
-  withOpenOrder(id, async (connection) => {
-    const updated = await Order.setCateringPaidStatus(connection, id, isPaid);
+// A catering payment changes what came in, and so the saldo masuk: both in
+// one transaction.
+const withIncomeSync = async (connection, id, change) => {
+  await connection.beginTransaction();
+  try {
+    const updated = await change();
+    if (updated) await syncOrderIncome(connection, id);
+    await connection.commit();
     return updated ? Order.findById(id) : null;
-  });
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+};
+
+const updateCateringPaidStatus = (id, isPaid) =>
+  withOpenOrder(id, (connection) =>
+    withIncomeSync(connection, id, () => Order.setCateringPaidStatus(connection, id, isPaid))
+  );
 
 const addCateringPayment = (id, amount) =>
-  withOpenOrder(id, async (connection) => {
-    const updated = await Order.addCateringPayment(connection, id, amount);
-    return updated ? Order.findById(id) : null;
-  });
+  withOpenOrder(id, (connection) =>
+    withIncomeSync(connection, id, () => Order.addCateringPayment(connection, id, amount))
+  );
 
 // Deleting an order returns its ingredients to stock (recomputed from the current recipe).
 const remove = async (id) => {
@@ -248,6 +273,8 @@ const remove = async (id) => {
     const itemRows = await Order.findItemsForStockRestore(connection, id);
     await restoreIngredientStock(connection, toRecipeLines(itemRows));
 
+    // Its saldo masuk goes back out before the order (and the link) is gone.
+    await syncOrderIncome(connection, id, { removed: true });
     const deleted = await Order.deleteOrder(connection, id);
 
     await connection.commit();
