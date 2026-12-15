@@ -2913,11 +2913,23 @@ describe("regressions", () => {
     });
     assert.equal(purchase.status, 201);
     assert.equal(purchase.body.data.balance, start + 85000);
-    const mutations = await request("GET", `/api/payment-source/${kasir.id}/mutations`, { as: "admin" });
+    // Newest first by when it happened, the saldo after each in that order: the
+    // backdated top-up and nota sit below today's sales, with no jam (recorded
+    // on a later day); sales carry their order time.
+    const mutations = [];
+    for (let page = 1; page === 1 || mutations.length % 20 === 0; page += 1) {
+      const { body } = await request("GET", `/api/payment-source/${kasir.id}/mutations?page=${page}`, { as: "admin" });
+      mutations.push(...body.data.mutations);
+      if (mutations.length >= body.data.total) break;
+    }
+    assert.equal(mutations[0].balanceAfter, start + 85000);
+    const backdated = mutations.filter((row) => row.date.startsWith("2026-10"));
     assert.deepEqual(
-      mutations.body.data.mutations.slice(0, 2).map((row) => [row.date, row.amountIn, row.amountOut, row.balanceAfter, row.userName]),
-      [["2026-10-02", 0, 15000, start + 85000, "admin"], ["2026-10-01", 100000, 0, start + 100000, "admin"]]
+      backdated.map((row) => [row.date, row.time, row.amountIn, row.amountOut, row.balanceAfter, row.userName]),
+      [["2026-10-02", null, 0, 15000, 85000, "admin"], ["2026-10-01", null, 100000, 0, 100000, "admin"]]
     );
+    assert.equal(mutations.indexOf(backdated[0]), mutations.length - 2);
+    assert.ok(mutations.slice(0, -2).every((row) => row.referenceType === "order" && /^\d{2}:\d{2}$/.test(row.time)));
 
     const purchaseId = purchase.body.data.id;
     const asCashier = new FormData();
