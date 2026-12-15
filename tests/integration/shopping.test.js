@@ -59,8 +59,9 @@ let testPool, created = false, receiptDir;
   await ensureNotaSchema(testPool);
   await ensureMerkSchema(testPool);
   await ensureMerkSchema(testPool);
-  // Saldo changes link their nota or order: a minimal orders table for the key.
-  await testPool.query("CREATE TABLE orders (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY) ENGINE=InnoDB");
+  // Saldo changes link their nota or order: a minimal orders table for the key
+  // and the order time the saldo history sorts by.
+  await testPool.query("CREATE TABLE orders (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, order_date DATETIME NULL) ENGINE=InnoDB");
   await ensurePaymentMutationLinksSchema(testPool);
   await ensurePaymentMutationLinksSchema(testPool);
   await ensureSemiItemsSchema(testPool);
@@ -288,7 +289,7 @@ let testPool, created = false, receiptDir;
   assert.deepEqual([Number((await supplyRow("Banner Promo")).stock),Number((await supplyRow("Banner Promo")).stock_value)],[0,0]);
   assert.equal((await sources.findById(kasir.id)).balance,430000);
   assert.equal(Number((await testPool.query("SELECT total FROM history_stock_supply_purchases WHERE id=?",[supplyPurchase.id]))[0][0].total),46000);
-  const kasirLedger = (await sources.listMutations(kasir.id)).mutations.slice(0,4).map(row=>[row.referenceType,row.amountIn,row.amountOut]);
+  const kasirLedger = (await sources.listMutations(kasir.id)).mutations.filter(row=>row.referenceType.startsWith("supply_")).slice(0,4).map(row=>[row.referenceType,row.amountIn,row.amountOut]);
   assert.deepEqual(kasirLedger,[["supply_purchase_delete",150000,0],["supply_purchase_edit",0,2000],["supply_purchase",0,24000],["supply_purchase",0,194000]]);
   // A name is bahan baku or perlengkapan, never both; new perlengkapan need a category.
   await assert.rejects(supply.save({...supplyPayload,requestId:crypto.randomUUID(),items:[{itemName:"Cup Uji",category:"Perlengkapan",quantity:1,unit:"pcs",unitPrice:1}]},1),error=>error.status===400&&/sebagai bahan baku/.test(error.message));

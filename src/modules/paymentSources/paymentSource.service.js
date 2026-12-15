@@ -7,6 +7,15 @@ const { clean, dateKey, number, todayKey } = require("../../shared/utils/validat
 const { REFERENCE_TYPES, postMutation } = require("./paymentSource.ledger");
 
 const MUTATION_PAGE_SIZE = 20;
+// When a mutation happened: a sale at its order time, anything else at the
+// time it was recorded, when that was on its own date. NULL when only the date
+// is known (a nota recorded on a later day): it counts from the start of that day.
+const MUTATION_AT = `CASE
+  WHEN DATE(o.order_date) = m.mutation_date THEN o.order_date
+  WHEN DATE(m.created_at) = m.mutation_date THEN m.created_at
+END`;
+const MUTATION_NEWEST_FIRST = `m.mutation_date DESC, ${MUTATION_AT} DESC, m.id DESC`;
+const cents = (value) => Math.round(Number(value || 0) * 100);
 
 const mapSource = (row) => ({
   id: row.id,
@@ -18,6 +27,7 @@ const mapSource = (row) => ({
 const mapMutation = (row) => ({
   id: row.id,
   date: row.mutation_date,
+  time: row.mutation_time || null,
   direction: row.direction,
   amountIn: Number(row.amount_in || 0),
   amountOut: Number(row.amount_out || 0),
@@ -101,28 +111,50 @@ const createPaymentSourceService = (db) => {
     }
   };
 
-  // Newest first, in the order they were recorded (balance_after follows that order).
+  // Newest first by when it happened: mutation_date, then its time, then id.
+  // balanceAfter is the saldo right after it in that order, counted back from
+  // the current balance, so a nota recorded late (an import, a backdated nota)
+  // lands on its own day instead of before every later sale.
   const listMutations = async (id, { page = 1 } = {}) => {
     const source = await findById(id);
     page = Math.max(1, Math.floor(Number(page) || 1));
+    const offset = (page - 1) * MUTATION_PAGE_SIZE;
     const [[summary]] = await db.query(
       `SELECT COUNT(*) AS total, COALESCE(SUM(amount_in), 0) AS total_in, COALESCE(SUM(amount_out), 0) AS total_out
        FROM history_payment_source_mutations WHERE payment_source_id = ?`,
       [source.id]
     );
+    // Everything newer than this page, to start its saldo from.
+    const [[newer]] = await db.query(
+      `SELECT COALESCE(SUM(amount_in - amount_out), 0) AS net FROM (
+         SELECT m.amount_in, m.amount_out
+         FROM history_payment_source_mutations m
+         LEFT JOIN orders o ON o.id = m.order_id
+         WHERE m.payment_source_id = ?
+         ORDER BY ${MUTATION_NEWEST_FIRST}
+         LIMIT ?
+       ) newer`,
+      [source.id, offset]
+    );
     const [rows] = await db.query(
-      `SELECT m.*, u.name AS user_name
+      `SELECT m.*, u.name AS user_name, DATE_FORMAT(${MUTATION_AT}, '%H:%i') AS mutation_time
        FROM history_payment_source_mutations m
+       LEFT JOIN orders o ON o.id = m.order_id
        LEFT JOIN users u ON u.id = m.user_id
        WHERE m.payment_source_id = ?
-       ORDER BY m.id DESC
+       ORDER BY ${MUTATION_NEWEST_FIRST}
        LIMIT ? OFFSET ?`,
-      [source.id, MUTATION_PAGE_SIZE, (page - 1) * MUTATION_PAGE_SIZE]
+      [source.id, MUTATION_PAGE_SIZE, offset]
     );
+    let saldo = cents(source.balance) - cents(newer.net);
 
     return {
       source,
-      mutations: rows.map(mapMutation),
+      mutations: rows.map((row) => {
+        const mutation = { ...mapMutation(row), balanceAfter: saldo / 100 };
+        saldo -= cents(mutation.amountIn) - cents(mutation.amountOut);
+        return mutation;
+      }),
       total: Number(summary.total),
       totalIn: Number(summary.total_in),
       totalOut: Number(summary.total_out),
