@@ -3,7 +3,8 @@
 UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posting: admin). Menu **Stok** hanya berisi isi gudang: Bahan Baku dan Bahan Olahan. Barang Lainnya terlihat di menu Belanja. Badge angka di menu Belanja = jumlah draft nota yang menunggu posting.
 
 - Satu belanja (nota) memiliki tanggal, satu toko/sumber, sumber pembayaran, catatan, foto bukti nota, dan banyak barang.
-- Urutan per barang: nama (Select2), qty, satuan, harga satuan, jumlah. Jumlah = qty × harga satuan.
+- Urutan per barang: **Kategori** (Bahan Baku, Peralatan, Perlengkapan, Promosi, Operasional), nama, merk (hanya Bahan Baku), gramasi/qty, satuan (hanya Bahan Baku), harga total, jumlah. Kategori menentukan daftar nama barangnya; baris baru mengikuti kategori baris sebelumnya.
+- Satu belanja boleh berisi Bahan Baku dan kategori lain sekaligus. Keduanya tetap nota terpisah di database, jadi form menyimpannya sebagai **2 nota** (`utils/notaParts.js`): tanggal, toko, sumber pembayaran, catatan, dan bukti sama; ongkir dan diskon Rp dibagi sesuai nilai barang; diskon % dan PPN sama. Nota Lainnya disimpan dulu. Jika nota kedua gagal, form hanya menyisakan baris yang belum tersimpan.
 - Form mengirim **harga total** tiap barang (`total`) dan server menyimpannya apa adanya, jadi gramasi besar tidak tergeser pembulatan harga per gr/ml (19.000 ml seharga Rp 8.000 tetap Rp 8.000, bukan 19.000 × Rp 0,42 = Rp 7.980). Tanpa `total` (API lama), jumlah = qty × harga satuan. Berlaku juga untuk edit baris.
 - Pilih opsi **Buat** pada Select2 untuk menambahkan nama sementara ke form. Mengetik, memilih, atau menutup form belum menulis data ke database.
 - Saat **Simpan Belanjaan** diklik, toko baru dibuat di **suplier**, barang baru di **stock_raw_items** (bahan baku), riwayat dicatat, dan stok ditambahkan dalam satu transaksi. Jika gagal, seluruh perubahan dibatalkan.
@@ -78,7 +79,7 @@ UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posti
 
 Dulu bernama "Perlengkapan"; tabelnya tetap `stock_supply_*` dan endpoint-nya tetap `/supply-...`.
 
-- Satu pintu: belanja lainnya dibuat dari form yang sama, **Tambah Belanja**, dengan **Jenis Belanja: Lainnya**. Informasi Nota (tanggal, toko, sumber pembayaran, bukti nota) sama dengan belanja bahan baku. Mengganti jenis mengosongkan baris barang, header nota tetap.
+- Satu pintu: belanja lainnya dibuat dari form yang sama, **Tambah Belanja**, dengan **Kategori** selain Bahan Baku. Informasi Nota (tanggal, toko, sumber pembayaran, bukti nota) sama dengan belanja bahan baku. Mengganti kategori mengosongkan nama barang baris itu (nama baru ikut pindah kategori). Nama yang sudah ada di kategori lain memindahkan baris ke kategori itu. Draft tetap satu jenis nota.
 - Barangnya disimpan di `stock_supply_items`, bukan di `stock_raw_items` (tidak ditampilkan di menu Stok; qty dan nilainya terlihat di riwayat Belanja Lainnya dan kartu Valuasi Aset): tidak muncul di resep menu dan tidak masuk HPP. Barang baru (opsi **Buat**) wajib diberi kategori Peralatan, Perlengkapan, Promosi, atau Lain-lain (kategori lama Operasional otomatis menjadi Perlengkapan).
 - **Tanpa satuan:** barang Lainnya dihitung per barang. Form dan riwayat tidak menampilkan satuan; baris tanpa satuan memakai satuan barangnya, barang baru `pcs`.
 - Nota disimpan di `history_stock_supply_purchases` + `_items` (`POST /api/shopping/supply-purchases`, idempoten dengan `request_id` seperti belanja bahan baku). Stok dan harga per barang memakai rata-rata bergerak.
