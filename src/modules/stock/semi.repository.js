@@ -209,10 +209,6 @@ const save = (id, { name, category, unit, portionSize, defaultPortions, minimumS
         index + 1,
       ])]
     );
-    // A bahan a recipe uses is a bahan resep (Stok → Bahan Baku).
-    await connection.query("UPDATE stock_raw_items SET is_recipe_ingredient = TRUE WHERE id IN (?)", [
-      components.map((component) => component.stockItemId),
-    ]);
     await connection.query(
       `UPDATE stock_semi_item_recipes sr
        JOIN stock_raw_items si ON si.id = sr.stock_item_id

@@ -28,8 +28,6 @@ const normalizeStockPayload = (body) => ({
   minimumStock: toNonNegativeNumber(body.minimumStock),
   supplier: String(body.supplier || "").trim(),
   isUnlimited: Boolean(body.isUnlimited),
-  // Tambah Bahan and Edit Bahan; the table's switch uses PATCH /:id/recipe-use.
-  isRecipeIngredient: body.isRecipeIngredient === undefined ? true : Boolean(body.isRecipeIngredient),
 });
 
 const validateStockPayload = async ({ name, category, unit }) => {
@@ -112,16 +110,7 @@ const addStockItem = asyncHandler(async (req, res, next) => {
   });
 });
 
-// A bahan a recipe uses stays a Bahan Resep, so the recipe editors keep
-// showing what the recipes contain. The error, or null.
-const recipeUseError = async (id) => {
-  const usedBy = [...(await StockItem.findRecipeMenuNames(id)), ...(await StockItem.findSemiItemNames(id))];
-  return usedBy.length
-    ? createHttpError(409, `Bahan masih dipakai di resep: ${usedBy.join(", ")}. Hapus dari resep terlebih dahulu.`)
-    : null;
-};
-
-// Edit Bahan: nama, kategori, satuan, minimum and Bahan Resep. A new satuan
+// Edit Bahan: nama, kategori, satuan and minimum. A new satuan
 // is a Konversi Satuan (unitFactor: 1 old unit in the new one, asked only
 // when the server does not convert the pair); stok and COGS never change here.
 const updateStockItem = asyncHandler(async (req, res, next) => {
@@ -132,10 +121,6 @@ const updateStockItem = asyncHandler(async (req, res, next) => {
 
   if (validationError) return next(validationError);
   if (payload.unit.length > 30) return next(createHttpError(400, "Satuan maksimal 30 huruf."));
-  if (!payload.isRecipeIngredient) {
-    const error = await recipeUseError(id);
-    if (error) return next(error);
-  }
 
   const merkId = await merkIdFrom(req.body);
   const updated = await StockItem.update(id, { ...payload, unitFactor: req.body.unitFactor, merkId }).catch(
@@ -195,31 +180,6 @@ const updateStockUnit = asyncHandler(async (req, res, next) => {
   });
 });
 
-// Bahan Resep on/off. A bahan a recipe still uses stays on, so the recipe
-// editors keep showing what the recipes contain.
-const updateStockRecipeUse = asyncHandler(async (req, res, next) => {
-  const { id } = req.params;
-  const isRecipeIngredient = Boolean(req.body.isRecipeIngredient);
-
-  if (!isRecipeIngredient) {
-    const error = await recipeUseError(id);
-    if (error) return next(error);
-  }
-
-  const stockItem = await StockItem.setRecipeIngredient(id, isRecipeIngredient);
-
-  if (!stockItem) {
-    return next(createHttpError(404, "Stock item not found!"));
-  }
-
-  emitStockChanged("stock-recipe-use-updated", stockItem.id);
-  res.status(200).json({
-    success: true,
-    message: isRecipeIngredient ? "Bahan ditandai sebagai bahan resep." : "Bahan tidak lagi ditandai sebagai bahan resep.",
-    data: stockItem,
-  });
-});
-
 const deleteStockItem = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const recipeMenuNames = await StockItem.findRecipeMenuNames(id);
@@ -261,7 +221,6 @@ module.exports = {
   getStockUsageHistory,
   getStockItems,
   updateStockCogs,
-  updateStockRecipeUse,
   updateStockItem,
   updateStockUnit,
 };

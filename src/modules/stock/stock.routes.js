@@ -11,7 +11,6 @@ const {
   getStockUsageHistory,
   updateStockCogs,
   updateStockItem,
-  updateStockRecipeUse,
   updateStockUnit,
 } = require("./stock.controller");
 const {
@@ -118,7 +117,6 @@ router.post("/", authenticate, adminOnly, addStockItem);
 router.put("/:id", authenticate, adminOnly, requireNumericId(), updateStockItem);
 router.delete("/:id", authenticate, adminOnly, requireNumericId(), deleteStockItem);
 router.patch("/:id/cogs", authenticate, adminOnly, requireNumericId(), updateStockCogs);
-router.patch("/:id/recipe-use", authenticate, adminOnly, requireNumericId(), updateStockRecipeUse);
 router.patch("/:id/unit", authenticate, adminOnly, requireNumericId(), updateStockUnit);
 
 module.exports = router;

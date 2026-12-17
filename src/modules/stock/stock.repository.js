@@ -42,8 +42,6 @@ const mapStockItem = (row) => {
     merkId: row.merk_id || null,
     merkName: row.merk_name || "",
     isUnlimited: Boolean(row.is_unlimited),
-    // Bahan Resep: offered in the recipe editors (menu, bahan olahan).
-    isRecipeIngredient: Boolean(row.is_recipe_ingredient),
     status: getStockStatus(row),
     isActive: Boolean(row.is_active),
     createdAt: row.created_at,
@@ -103,24 +101,23 @@ const create = async ({
   minimumStock = 0,
   supplier,
   isUnlimited = false,
-  isRecipeIngredient = true,
   merkId = null,
 }) => {
   const [result] = await pool.query(
     `INSERT INTO stock_raw_items
-      (name, merk_id, category, unit, stock, minimum_stock, unit_cost, stock_value, supplier, is_unlimited, is_recipe_ingredient)
-     VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-    [name, merkId || null, category, unit, stock, minimumStock, supplier || null, isUnlimited ? 1 : 0, isRecipeIngredient ? 1 : 0]
+      (name, merk_id, category, unit, stock, minimum_stock, unit_cost, stock_value, supplier, is_unlimited)
+     VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+    [name, merkId || null, category, unit, stock, minimumStock, supplier || null, isUnlimited ? 1 : 0]
   );
 
   return findById(result.insertId);
 };
 
 // Tambah Bahan with the name of a hidden bahan (is_active = 0) shows it again.
-// Its unit, stock and COGS stay; kategori, minimum, supplier, Bahan Resep and
-// merk (when the form has one) take the form's values. Null when no hidden
+// Its unit, stock and COGS stay; kategori, minimum, supplier and merk (when
+// the form has one) take the form's values. Null when no hidden
 // bahan has that name.
-const reactivateByName = async ({ name, category, minimumStock = 0, supplier, isRecipeIngredient = true, merkId }) => {
+const reactivateByName = async ({ name, category, minimumStock = 0, supplier, merkId }) => {
   const [result] = await pool.query(
     `UPDATE stock_raw_items
      SET is_active = TRUE,
@@ -128,10 +125,9 @@ const reactivateByName = async ({ name, category, minimumStock = 0, supplier, is
          category = ?,
          minimum_stock = ?,
          supplier = COALESCE(NULLIF(?, ''), supplier),
-         is_recipe_ingredient = ?,
          merk_id = COALESCE(?, merk_id)
      WHERE name = ? AND is_active = FALSE`,
-    [name, category, minimumStock, supplier || "", isRecipeIngredient ? 1 : 0, merkId || null, name]
+    [name, category, minimumStock, supplier || "", merkId || null, name]
   );
   if (!result.affectedRows) return null;
 
@@ -152,14 +148,14 @@ const RESCALED_STOCK_VALUE = `CASE
   ELSE ROUND(? * unit_cost, 2)
 END`;
 
-// Edit Bahan: nama, kategori, minimum, Bahan Resep and merk (merkId undefined
+// Edit Bahan: nama, kategori, minimum and merk (merkId undefined
 // keeps it, null clears it). Stok, COGS and supplier
 // only change through Belanja / Penyesuaian Stok. A new satuan goes through
 // Konversi Satuan (convertUnitIn, factor = 1 old unit in new units) first, so
 // stok, COGS, recipes and purchase lines follow; minimumStock is then in the
 // new satuan. Returns { item, conversion: { fromUnit, factor } | null }, or
 // null when there is no such bahan.
-const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient = true, unitFactor, merkId }) =>
+const update = (id, { name, category, unit, minimumStock = 0, unitFactor, merkId }) =>
   withTransaction(async (connection) => {
     const [[current]] = await connection.query(
       "SELECT unit FROM stock_raw_items WHERE id = ? FOR UPDATE",
@@ -174,11 +170,11 @@ const update = (id, { name, category, unit, minimumStock = 0, isRecipeIngredient
 
     await connection.query(
       `UPDATE stock_raw_items
-       SET name = ?, category = ?, minimum_stock = ?, is_recipe_ingredient = ?${merkId === undefined ? "" : ", merk_id = ?"}
+       SET name = ?, category = ?, minimum_stock = ?${merkId === undefined ? "" : ", merk_id = ?"}
        WHERE id = ?`,
       merkId === undefined
-        ? [name, category, minimumStock, isRecipeIngredient ? 1 : 0, id]
-        : [name, category, minimumStock, isRecipeIngredient ? 1 : 0, merkId, id]
+        ? [name, category, minimumStock, id]
+        : [name, category, minimumStock, merkId, id]
     );
 
     const [[row]] = await connection.query(
@@ -472,15 +468,6 @@ const findUsageHistory = async (id, { days = 5 } = {}) => {
   return result;
 };
 
-// Bahan Resep on or off; null when there is no such bahan.
-const setRecipeIngredient = async (id, isRecipeIngredient) => {
-  const [result] = await pool.query("UPDATE stock_raw_items SET is_recipe_ingredient = ? WHERE id = ?", [
-    isRecipeIngredient ? 1 : 0,
-    id,
-  ]);
-  return result.affectedRows ? findById(id) : null;
-};
-
 const unitKey = (unit) => String(unit || "").trim().toLowerCase();
 
 // Konversi Satuan: from now on the bahan is counted in another unit, 1 old unit =
@@ -595,7 +582,6 @@ module.exports = {
   reactivateByName,
   RESCALED_STOCK_VALUE,
   remove,
-  setRecipeIngredient,
   update,
   updateCogs,
 };

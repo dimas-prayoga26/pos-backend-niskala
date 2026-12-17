@@ -27,7 +27,7 @@ const { refreshMenuCosts } = require("../../../modules/menu/menu.costs");
 const { ensureNotaSchema } = require("./notaSchema");
 const { ensurePaymentSourcesSchema } = require("./paymentSourcesSchema");
 const { ensureSemiItemsSchema } = require("./semiItemsSchema");
-const { ensureRecipeIngredientSchema } = require("./recipeIngredientSchema");
+const { dropRecipeIngredientFlag } = require("./recipeIngredientSchema");
 const { ensureHppPendingSchema } = require("./hppPendingSchema");
 const { ensureDayClosingSchema } = require("./dayClosingSchema");
 const { ensureShoppingSchema } = require("./shoppingSchema");
@@ -184,7 +184,6 @@ const connectDB = async () => {
       stock_value DECIMAL(14,2) NOT NULL DEFAULT 0,
       supplier VARCHAR(150),
       is_unlimited BOOLEAN NOT NULL DEFAULT FALSE,
-      is_recipe_ingredient BOOLEAN NOT NULL DEFAULT TRUE,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -700,7 +699,7 @@ const bootstrapDatabase = async () => {
   await ensureSemiItemsSchema(pool);
   await ensureWasteSchema(pool);
   await ensureOpnameSchema(pool);
-  await ensureRecipeIngredientSchema(pool);
+  await dropRecipeIngredientFlag(pool);
   await ensureHppPendingSchema(pool);
   await ensureDayClosingSchema(pool);
   // Kategori Promo: packages of menus (categories.is_bundle, menu_item_bundle_items).

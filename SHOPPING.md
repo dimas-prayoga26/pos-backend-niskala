@@ -103,10 +103,6 @@ Dulu bernama "Perlengkapan"; tabelnya tetap `stock_supply_*` dan endpoint-nya te
 - Kolom `pack_size` di `history_stock_raw_purchase_items` dan `history_stock_supply_purchase_items` (NULL = tanpa kemasan). Isi disimpan dalam satuan stok; satuan isi yang tidak cocok dengan satuan stok ditolak. Bahan baru memakai satuan isi sebagai satuan stoknya.
 - Nota, riwayat, detail, dan export menampilkan "1 dus (isi 24 botol)". Edit baris bisa mengubah isinya; mengosongkan isi pada baris kemasan ditolak bila satuannya tidak bisa dikonversi.
 
-## Bahan Resep
-
-Bahan baku baru dari belanja (mis. Aqua, kemasan) tidak otomatis muncul di pilihan resep: kolom **Bahan Resep** di Stok → Bahan Baku defaultnya Tidak untuk bahan dari belanja dan Ya untuk Tambah Stok. Admin menandai Ya bila bahan dipakai di resep menu atau bahan olahan. Detail aturan di `docs/module-boundaries.md`.
-
 ## Merapikan bahan hasil import rekap
 
 `scripts/normalize-rekap-raw-items.js` menggabungkan bahan baku hasil import yang sama (mis. 5 nama Aqua 600ml) dan memberi isi kemasan pada barisnya (1 dus = 24 botol), lalu menghitung ulang stok dan COGS dari belanjanya. Total rupiah tidak berubah, bahan resep tidak disentuh, dan pemakaian (mis. Beras untuk Nasi) tetap tercatat. Aman dijalankan ulang.
