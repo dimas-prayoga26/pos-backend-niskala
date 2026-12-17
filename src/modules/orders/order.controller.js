@@ -103,6 +103,18 @@ const updateOrder = asyncHandler(async (req, res, next) => {
   res.status(200).json({ success: true, message: "Order updated", data: order });
 });
 
+// Stiker cup: the barista's printer printed this order's stickers.
+const markStickersPrinted = asyncHandler(async (req, res, next) => {
+  const order = await orderService.markStickersPrinted(req.params.id);
+
+  if (!order) {
+    return next(createHttpError(404, "Order not found!"));
+  }
+
+  emitOrderChanged("stickers-printed", order.id);
+  res.status(200).json({ success: true, message: "Stiker tercetak", data: order });
+});
+
 const updateCateringPaymentStatus = asyncHandler(async (req, res, next) => {
   const { isPaid } = req.body;
 
@@ -174,6 +186,7 @@ module.exports = {
   getOrderById,
   getOrderItemCosts,
   getOrders,
+  markStickersPrinted,
   updateCateringPaymentStatus,
   updateOrder,
 };

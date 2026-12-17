@@ -67,6 +67,9 @@ const mapOrder = (row, items = []) => {
       phone: row.customer_phone || "",
     },
     orderType: row.order_type || "Offline",
+    // Stiker cup: "Dine In" / "Take Away" of an Offline order, "" otherwise.
+    serviceType: row.service_type || "",
+    stickersPrintedAt: row.stickers_printed_at || null,
     orderPlatform: row.order_platform_name || "",
     orderPlatformId: row.order_platform_meta_id || null,
     // Biaya platform (order_platforms.platform_fee); the API name stays.
@@ -293,6 +296,7 @@ const insertOrder = async (
     customerName,
     customerPhone,
     orderType,
+    serviceType,
     orderStatus,
     orderDate,
     bills,
@@ -317,13 +321,14 @@ const insertOrder = async (
   // the notes of orders made before.
   const [result] = await connection.query(
     `INSERT INTO orders
-      (customer_name, customer_phone, order_type, order_status, order_date, subtotal, qris_fee,
+      (customer_name, customer_phone, order_type, service_type, order_status, order_date, subtotal, qris_fee,
        net_total, payment_method)
-     VALUES (?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ${orderDateExpression}, ?, ?, ?, ?)`,
     [
       customerName,
       customerPhone || null,
       orderType,
+      serviceType || null,
       orderStatus,
       ...orderDateParams,
       roundMoney(bills.total),
@@ -563,6 +568,17 @@ const updateStatus = (connection, id, orderStatus) =>
     id,
   ]);
 
+// Stiker cup: the first time the barista's printer printed the order's
+// stickers; a reprint keeps it.
+const markStickersPrinted = async (id) => {
+  const [result] = await pool.query(
+    "UPDATE orders SET stickers_printed_at = COALESCE(stickers_printed_at, CURRENT_TIMESTAMP) WHERE id = ?",
+    [id]
+  );
+
+  return result.affectedRows > 0;
+};
+
 // Marking paid settles the full total; marking unpaid keeps dp_received.
 const setCateringPaidStatus = async (connection, id, isPaid) => {
   const [result] = await connection.query(
@@ -657,6 +673,7 @@ module.exports = {
   insertOrderItemIngredientSwaps,
   setHppStatus,
   insertOrderPlatform,
+  markStickersPrinted,
   orderExists,
   setCateringPaidStatus,
   setOrderCode,

@@ -1,6 +1,7 @@
 const { pool, withTransaction } = require("../../infrastructure/database/pool");
 const createHttpError = require("http-errors");
 const { bestSellerGroupOf } = require("./bestSeller");
+const { printStickerOf } = require("./sticker");
 
 const mapCategory = (row) => {
   if (!row) return null;
@@ -17,6 +18,12 @@ const mapCategory = (row) => {
     // Makanan, Minuman, Snack or null: its tab in Best Seller on Home.
     bestSellerGroup: bestSellerGroupOf({
       group: row.best_seller_group,
+      name: row.name,
+      isBundle: row.is_bundle,
+    }),
+    // Its menus get a cup sticker each (Pengaturan → Stiker).
+    printSticker: printStickerOf({
+      value: row.print_sticker,
       name: row.name,
       isBundle: row.is_bundle,
     }),
@@ -132,6 +139,25 @@ const updateBestSellerGroups = async (groups) => {
   return findAll({ includeInactive: true });
 };
 
+// Pengaturan → Stiker: the categories whose menus get a cup sticker; every
+// other category gets none.
+const updateStickerCategories = async (categoryIds) => {
+  await withTransaction(async (connection) => {
+    if (categoryIds.length) {
+      const [rows] = await connection.query("SELECT id FROM categories WHERE id IN (?) FOR UPDATE", [categoryIds]);
+      if (rows.length !== categoryIds.length) {
+        throw createHttpError(400, "Kategori tidak ditemukan. Muat ulang halaman.");
+      }
+    }
+    await connection.query("UPDATE categories SET print_sticker = FALSE");
+    if (categoryIds.length) {
+      await connection.query("UPDATE categories SET print_sticker = TRUE WHERE id IN (?)", [categoryIds]);
+    }
+  });
+
+  return findAll({ includeInactive: true });
+};
+
 // A package's choice of this category that lists its own menus keeps working
 // without it: the category's name stays as the choice's label.
 const remove = async (id) =>
@@ -207,5 +233,6 @@ module.exports = {
   remove,
   update,
   updateBestSellerGroups,
+  updateStickerCategories,
   updatePositions,
 };

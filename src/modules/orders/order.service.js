@@ -23,7 +23,7 @@ const {
 const Order = require("./order.repository");
 const { findMenuItemSnapshot, findPlatformSnapshot } = require("./order.snapshots");
 const { HPP_CLOSED, HPP_PENDING, allocateBatchCosts, coveredSemiIds, dayOf } = require("./order.hpp");
-const { normalizeOrderDateInput } = require("./order.validation");
+const { normalizeOrderDateInput, normalizeServiceType } = require("./order.validation");
 
 const CLOSED_DAY_MESSAGE =
   "Rekap harian tanggal ini sudah dibuat. Pesanan baru tidak bisa ditambahkan ke tanggal yang sudah closing.";
@@ -64,6 +64,7 @@ const create = async (requestedOrder) => {
     const {
       customerDetails,
       orderType = "Offline",
+      serviceType,
       orderPlatformId,
       orderPlatform,
       platformTax,
@@ -133,6 +134,7 @@ const create = async (requestedOrder) => {
           ? String(customerDetails.phone || "").trim()
           : "",
       orderType,
+      serviceType: normalizeServiceType(serviceType, orderType),
       orderStatus,
       orderDate: effectiveOrderDate,
       bills,
@@ -256,6 +258,11 @@ const addCateringPayment = (id, amount) =>
     withIncomeSync(connection, id, () => Order.addCateringPayment(connection, id, amount))
   );
 
+// Stiker cup: not a change to the sale, so a recapped day's order can be
+// reprinted too. null when there is no such order.
+const markStickersPrinted = async (id) =>
+  (await Order.markStickersPrinted(id)) ? Order.findById(id) : null;
+
 // Deleting an order returns its ingredients to stock (recomputed from the current recipe).
 const remove = async (id) => {
   const connection = await pool.getConnection();
@@ -295,6 +302,7 @@ module.exports = {
   findCustomerName: Order.findCustomerName,
   findCustomerSuggestions: Order.findCustomerSuggestions,
   findItemCosts: Order.findItemCosts,
+  markStickersPrinted,
   remove,
   updateCateringPaidStatus,
   updateStatus,

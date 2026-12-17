@@ -29,4 +29,24 @@ const normalizeOrderDateInput = (value) => {
   return date;
 };
 
-module.exports = { normalizeOrderDateInput };
+// Stiker cup: an Offline order is Dine In or Take Away. Online and Crew orders
+// keep none (an Online order is always taken away), nor does one sent without it.
+const SERVICE_TYPES = ["Dine In", "Take Away"];
+
+const normalizeServiceType = (value, orderType) => {
+  if (orderType !== "Offline") return null;
+
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+
+  const serviceType = SERVICE_TYPES.find(
+    (type) => type.toLowerCase().replace(/\s+/g, "") === text.toLowerCase().replace(/[\s_-]+/g, "")
+  );
+  if (!serviceType) {
+    throw createHttpError(400, "Pilih Dine In atau Take Away.");
+  }
+
+  return serviceType;
+};
+
+module.exports = { SERVICE_TYPES, normalizeOrderDateInput, normalizeServiceType };

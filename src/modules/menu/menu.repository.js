@@ -13,6 +13,7 @@ const {
   replaceMenuSubstitutes,
 } = require("./menu.ingredientSwaps");
 const { bestSellerGroupOf } = require("../categories/bestSeller");
+const { printStickerOf } = require("../categories/sticker");
 
 const toNullableNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
@@ -67,6 +68,12 @@ const mapMenuItem = (row) => {
             name: row.category_name,
             isBundle: row.category_is_bundle,
           }),
+          // Its menus get a cup sticker each (Pengaturan → Stiker).
+          printSticker: printStickerOf({
+            value: row.category_print_sticker,
+            name: row.category_name,
+            isBundle: row.category_is_bundle,
+          }),
           sortOrder: Number(row.category_sort_order || 0),
           position: Number(row.category_sort_order || 0),
         }
@@ -89,6 +96,7 @@ const baseQuery = `
     c.tax AS category_tax,
     c.is_bundle AS category_is_bundle,
     c.best_seller_group AS category_best_seller_group,
+    c.print_sticker AS category_print_sticker,
     c.sort_order AS category_sort_order
   FROM menu_items mi
   JOIN categories c ON c.id = mi.category_id
