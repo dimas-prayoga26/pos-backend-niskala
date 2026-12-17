@@ -3,6 +3,7 @@ const { emitRealtimeEvent } = require("../../infrastructure/realtime/socket");
 const asyncHandler = require("../../shared/http/asyncHandler");
 const { getUserRole } = require("../../shared/middleware/authorize");
 const menuService = require("./menu.service");
+const { addServiceLineToMenus } = require("./menu.serviceLines");
 
 const getMenuItems = asyncHandler(async (req, res) => {
   const { categoryId } = req.query;
@@ -38,6 +39,16 @@ const updateMenuItem = asyncHandler(async (req, res, next) => {
     menuItemId: menuItem.id,
   });
   res.status(200).json({ success: true, message: "Menu item updated!", data: menuItem });
+});
+
+// { stockItemId, quantity, appliesTo: semua | dine_in | take_away, menuItemIds }:
+// one bahan baku into the recipe of many menus (Tambah ke banyak menu).
+const addMenuServiceLines = asyncHandler(async (req, res) => {
+  const result = await addServiceLineToMenus(req.body);
+  if (result.added.length) {
+    emitRealtimeEvent("menu:changed", { action: "menu-service-lines-added", menuItemIds: result.added });
+  }
+  res.status(200).json({ success: true, message: `Bahan ditambahkan ke ${result.added.length} menu.`, data: result });
 });
 
 // { isAvailable }: the switch on a promo card (Menu → Promo).
@@ -107,6 +118,7 @@ module.exports = {
   getMenuItemSales,
   getMenuItems,
   setMenuItemAvailability,
+  addMenuServiceLines,
   updateMenuItem,
   uploadMenuImage,
 };

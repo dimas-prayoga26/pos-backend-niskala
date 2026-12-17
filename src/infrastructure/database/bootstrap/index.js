@@ -28,6 +28,7 @@ const { ensureNotaSchema } = require("./notaSchema");
 const { ensurePaymentSourcesSchema } = require("./paymentSourcesSchema");
 const { ensureSemiItemsSchema } = require("./semiItemsSchema");
 const { dropRecipeIngredientFlag } = require("./recipeIngredientSchema");
+const { ensureRecipeServiceSchema } = require("./recipeServiceSchema");
 const { ensureHppPendingSchema } = require("./hppPendingSchema");
 const { ensureDayClosingSchema } = require("./dayClosingSchema");
 const { ensureShoppingSchema } = require("./shoppingSchema");
@@ -700,6 +701,8 @@ const bootstrapDatabase = async () => {
   await ensureWasteSchema(pool);
   await ensureOpnameSchema(pool);
   await dropRecipeIngredientFlag(pool);
+  // Dipakai saat Semua / Dine In / Take Away of a recipe line (menu_item_recipes.applies_to).
+  await ensureRecipeServiceSchema(pool);
   await ensureHppPendingSchema(pool);
   await ensureDayClosingSchema(pool);
   // Kategori Promo: packages of menus (categories.is_bundle, menu_item_bundle_items).

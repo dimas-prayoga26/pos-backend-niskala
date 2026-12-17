@@ -61,14 +61,15 @@ const expandBundles = async (connection, orderItems) => {
   });
 };
 
-const buildStockDeductions = async (connection, items = []) => {
+// service: the order's list (menu.recipeLines serviceScopeOf), dine_in unless given.
+const buildStockDeductions = async (connection, items = [], service = "dine_in") => {
   if (!items.length) return new Map();
 
   const orderItems = await expandBundles(connection, items);
   const menuItemIds = [...new Set(orderItems.map((item) => item.menuItemId))];
   // Bahan baku lines live in menu_item_recipes, bahan olahan lines in
   // stock_semi_item_menus.
-  const ingredientRows = await findRecipeLines(connection, menuItemIds);
+  const ingredientRows = await findRecipeLines(connection, menuItemIds, { service });
 
   if (!ingredientRows.length) return new Map();
 
@@ -152,9 +153,9 @@ const applyStockMovements = async (connection, deductions, sign) => {
 const deductIngredientStock = async (
   connection,
   items = [],
-  { allowNegativeStock = false } = {}
+  { allowNegativeStock = false, service } = {}
 ) => {
-  const deductions = await buildStockDeductions(connection, items);
+  const deductions = await buildStockDeductions(connection, items, service);
   if (!deductions.size) return 0;
 
   const insufficientStock = getInsufficientStock(deductions);
@@ -165,8 +166,8 @@ const deductIngredientStock = async (
   return applyStockMovements(connection, deductions, "-");
 };
 
-const restoreIngredientStock = async (connection, items = []) => {
-  const deductions = await buildStockDeductions(connection, items);
+const restoreIngredientStock = async (connection, items = [], { service } = {}) => {
+  const deductions = await buildStockDeductions(connection, items, service);
   if (!deductions.size) return 0;
 
   return applyStockMovements(connection, deductions, "+");

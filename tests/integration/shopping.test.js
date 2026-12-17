@@ -45,7 +45,7 @@ let testPool, created = false, receiptDir;
   // Minimal menu tables: purchases refresh recipe costs and menu HPP.
   await testPool.query("CREATE TABLE menu_items (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, category_id INT UNSIGNED NULL, name VARCHAR(150) NOT NULL) ENGINE=InnoDB");
   await testPool.query("CREATE TABLE menu_item_prices (menu_item_id INT UNSIGNED PRIMARY KEY, regular_price DECIMAL(12,2) NOT NULL, hpp_cost DECIMAL(12,2) NOT NULL DEFAULT 0, gross_profit DECIMAL(12,2) NOT NULL DEFAULT 0) ENGINE=InnoDB");
-  await testPool.query("CREATE TABLE menu_item_recipes (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, menu_item_id INT UNSIGNED NOT NULL, stock_item_id INT UNSIGNED NOT NULL, quantity DOUBLE NOT NULL, cost INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+  await testPool.query("CREATE TABLE menu_item_recipes (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, menu_item_id INT UNSIGNED NOT NULL, stock_item_id INT UNSIGNED NOT NULL, quantity DOUBLE NOT NULL, applies_to VARCHAR(10) NOT NULL DEFAULT 'semua', cost INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
   await testPool.query("INSERT INTO users (id, name) VALUES (1, 'Admin Uji')");
   await testPool.query("CREATE TABLE menu_item_bundle_items (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, bundle_menu_item_id INT UNSIGNED NOT NULL, menu_item_id INT UNSIGNED NOT NULL, quantity INT UNSIGNED NOT NULL DEFAULT 1) ENGINE=InnoDB");
   await testPool.query("CREATE TABLE menu_item_bundle_choices (id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, bundle_menu_item_id INT UNSIGNED NOT NULL, category_id INT UNSIGNED NOT NULL, quantity INT UNSIGNED NOT NULL DEFAULT 1) ENGINE=InnoDB");

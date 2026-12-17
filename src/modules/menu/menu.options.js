@@ -9,6 +9,15 @@ const roundRecipeQuantity = (value) =>
 // An ingredient is a bahan olahan when semiItemId is set, otherwise a
 // bahan baku (stockItemId). A bahan olahan may carry its Pilihan
 // (substitutes: [{ semiItemId, extraPrice }]).
+// appliesTo ("Dipakai saat"): "semua" (every order), "dine_in" (Dine In,
+// Crew) or "take_away" (Take Away, Online); bahan olahan are always "semua".
+const RECIPE_SCOPES = ["semua", "dine_in", "take_away"];
+
+const normalizeAppliesTo = (value) => {
+  const scope = String(value || "").trim().toLowerCase();
+  return RECIPE_SCOPES.includes(scope) ? scope : "semua";
+};
+
 const normalizeIngredient = (ingredient) => {
   const semiItemId = Number(ingredient?.semiItemId || ingredient?.semi_item_id) || null;
 
@@ -18,6 +27,7 @@ const normalizeIngredient = (ingredient) => {
       : Number(ingredient?.stockItemId || ingredient?.stock_item_id) || null,
     semiItemId,
     quantity: roundRecipeQuantity(ingredient?.quantity),
+    appliesTo: semiItemId ? "semua" : normalizeAppliesTo(ingredient?.appliesTo ?? ingredient?.applies_to),
     note: String(ingredient?.note || "").trim(),
     substitutes: semiItemId ? normalizeSubstitutes(semiItemId, ingredient?.substitutes) : [],
   };
@@ -37,7 +47,7 @@ const normalizeIngredients = (ingredients) => {
     .forEach((ingredient) => {
       const key = ingredient.semiItemId
         ? `semi:${ingredient.semiItemId}`
-        : `raw:${ingredient.stockItemId}`;
+        : `raw:${ingredient.stockItemId}:${ingredient.appliesTo}`;
       const existing = ingredientsByItemKey.get(key);
 
       if (existing) {

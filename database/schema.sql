@@ -406,13 +406,17 @@ CREATE TABLE IF NOT EXISTS menu_item_recipes (
   menu_item_id INT UNSIGNED NOT NULL,
   stock_item_id INT UNSIGNED NOT NULL,
   quantity DOUBLE NOT NULL DEFAULT 0,
+  -- Dipakai saat: semua (every order), dine_in (Dine In, Crew) or take_away
+  -- (Take Away, Online). menu_item_prices.hpp_cost leaves
+  -- the take_away lines out (it is the HPP Dine In).
+  applies_to VARCHAR(10) NOT NULL DEFAULT 'semua',
   -- quantity x stock unit_cost in whole rupiah, kept up to date by the app.
   cost INT NOT NULL DEFAULT 0,
   sort_order INT NOT NULL DEFAULT 0,
   note VARCHAR(255) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uniq_recipes_menu_stock (menu_item_id, stock_item_id),
+  UNIQUE KEY uniq_recipes_menu_stock_scope (menu_item_id, stock_item_id, applies_to),
   INDEX idx_recipes_stock_item_id (stock_item_id),
   CONSTRAINT fk_recipes_menu_item
     FOREIGN KEY (menu_item_id) REFERENCES menu_items(id)
