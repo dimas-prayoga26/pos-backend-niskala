@@ -206,6 +206,9 @@ const attachRecipes = async (menuItems) => {
       name: row.name,
       quantity: Number(row.quantity),
       unit: row.unit,
+      // Komposisi Bahan ("semua"), Dine In or Take Away.
+      appliesTo: row.applies_to || "semua",
+      cost: Number(row.line_cost) || 0,
       note: row.note || "",
       // Pilihan of a bahan olahan line in this menu (Komposisi Bahan).
       ...(row.kind === "semi" && { substitutes: ingredientSubstitutes(row, substituteRows) }),
@@ -252,8 +255,18 @@ const attachRecipes = async (menuItems) => {
     });
   }
 
+  // HPP Take Away: the stored HPP (Dine In) without the Dine In lines,
+  // with the Take Away ones.
+  const takeAwayHppOf = (item) =>
+    (ingredientsByMenuItemId.get(item.id) || []).reduce(
+      (hpp, line) =>
+        hpp + (line.appliesTo === "take_away" ? line.cost : line.appliesTo === "dine_in" ? -line.cost : 0),
+      Number(item.hppCost) || 0
+    );
+
   return menuItems.map((item) => ({
     ...item,
+    hppCostTakeAway: item.hppCost == null ? item.hppCost : takeAwayHppOf(item),
     ingredients: ingredientsByMenuItemId.get(item.id) || [],
     // Bahan olahan the cashier may swap (Nasi Putih -> Nasi Daun Jeruk), with
     // the extra price and the menu's HPP with each option.
@@ -313,22 +326,19 @@ const replacePriceAndRecipe = async (
   if (rawRows.length) {
     await connection.query(
       `INSERT INTO menu_item_recipes
-        (menu_item_id, stock_item_id, quantity, sort_order, note)
+        (menu_item_id, stock_item_id, quantity, applies_to, sort_order, note)
        VALUES ?`,
       [
         rawRows.map((ingredient) => [
           menuItemId,
           ingredient.stockItemId,
           ingredient.quantity,
+          ingredient.appliesTo || "semua",
           ingredient.sortOrder,
           ingredient.note || null,
         ]),
       ]
     );
-    // A bahan a recipe uses is a bahan resep (Stok → Bahan Baku).
-    await connection.query("UPDATE stock_raw_items SET is_recipe_ingredient = TRUE WHERE id IN (?)", [
-      rawRows.map((ingredient) => ingredient.stockItemId),
-    ]);
   }
   if (semiRows.length) {
     await connection.query(

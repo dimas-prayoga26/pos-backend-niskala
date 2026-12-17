@@ -5,6 +5,7 @@ const logger = require("../../shared/logger");
 const { syncOrderIncome } = require("../paymentSources/paymentSource.orderIncome");
 const { resolveOrderBundleChoices } = require("../menu/menu.bundles");
 const { resolveOrderIngredientSwaps } = require("../menu/menu.ingredientSwaps");
+const { serviceScopeOf } = require("../menu/menu.recipeLines");
 const {
   deductIngredientStock,
   restoreIngredientStock,
@@ -110,7 +111,9 @@ const create = async (requestedOrder) => {
       items.push({ ...item, bundleChoices, ingredientSwaps });
     }
 
-    await deductIngredientStock(connection, toRecipeLines(items), { allowNegativeStock });
+    // Dine In / Take Away bahan follow the order's kind.
+    const service = serviceScopeOf({ orderType, serviceType: normalizeServiceType(serviceType, orderType) });
+    await deductIngredientStock(connection, toRecipeLines(items), { allowNegativeStock, service });
 
     const customerName = await resolveCustomerName(
       connection,
@@ -161,7 +164,7 @@ const create = async (requestedOrder) => {
       const menuItemSnapshot = await findMenuItemSnapshot(
         connection,
         getSourceMenuItemId(item),
-        { choices: item.bundleChoices, swaps: item.ingredientSwaps }
+        { choices: item.bundleChoices, swaps: item.ingredientSwaps, service }
       );
 
       const orderItemId = await Order.insertOrderItem(connection, orderId, {
@@ -278,7 +281,11 @@ const remove = async (id) => {
     await assertOrderIsNotRecapped(connection, id);
 
     const itemRows = await Order.findItemsForStockRestore(connection, id);
-    await restoreIngredientStock(connection, toRecipeLines(itemRows));
+    const [[kind = {}]] = await connection.query(
+      "SELECT order_type AS orderType, service_type AS serviceType FROM orders WHERE id = ?",
+      [id]
+    );
+    await restoreIngredientStock(connection, toRecipeLines(itemRows), { service: serviceScopeOf(kind) });
 
     // Its saldo masuk goes back out before the order (and the link) is gone.
     await syncOrderIncome(connection, id, { removed: true });

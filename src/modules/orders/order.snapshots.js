@@ -16,14 +16,15 @@ const round4 = (value) => Math.round(value * 10000) / 10000;
 // freePromoValue: for a free promo (Harga 0 and Diskon 100%), the normal price
 // of the menus it gave away (the picked Americano: Rp 15.000), the promo the
 // recap shows; else 0.
-const findBundleSnapshot = async (connection, bundleId, bundleRows) => {
+const findBundleSnapshot = async (connection, bundleId, bundleRows, service) => {
   const lines = new Map();
   let hppCost = 0;
   let contentsPrice = 0;
 
   for (const row of bundleRows) {
     const quantity = Number(row.quantity) || 0;
-    const item = await findMenuItemSnapshot(connection, Number(row.menu_item_id), { nested: true });
+    // Each menu of the package brings its own Dine In / Take Away bahan.
+    const item = await findMenuItemSnapshot(connection, Number(row.menu_item_id), { nested: true, service });
     hppCost += item.hppCost * quantity;
     contentsPrice += (item.regularPrice || 0) * quantity;
 
@@ -84,7 +85,7 @@ const findBundleSnapshot = async (connection, bundleId, bundleRows) => {
 const findMenuItemSnapshot = async (
   connection,
   menuItemId,
-  { nested = false, choices = [], swaps = [] } = {}
+  { nested = false, choices = [], swaps = [], service = "dine_in" } = {}
 ) => {
   if (!menuItemId) return { menuItemId: null, hppCost: 0, costs: [] };
 
@@ -98,13 +99,13 @@ const findMenuItemSnapshot = async (
         name: choice.name,
       })),
     ];
-    if (bundleRows.length) return findBundleSnapshot(connection, menuItemId, bundleRows);
+    if (bundleRows.length) return findBundleSnapshot(connection, menuItemId, bundleRows, service);
   }
 
   // Bahan baku lines (menu_item_recipes) and bahan olahan lines
   // (stock_semi_item_menus) of the menu.
   const recipeRows = swapRecipeRows(
-    await findRecipeLines(connection, [menuItemId]),
+    await findRecipeLines(connection, [menuItemId], { service }),
     swaps,
     await findSemiRowsById(connection, swaps.map((swap) => swap.toSemiItemId))
   );

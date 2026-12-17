@@ -4165,4 +4165,127 @@ describe("regressions", () => {
     const balanceAfter = (await request("GET", "/api/payment-source", { as: "admin" })).body.data[0].balance;
     assert.equal(balanceAfter - balanceBefore, 12000);
   });
+
+  it("uses the Dine In / Take Away bahan by the order's kind, for HPP and stock", async (t) => {
+    // Today may be closed by an earlier test's daily recap: it steps aside.
+    const [todayRecaps] = await db.query("SELECT id FROM daily_recaps WHERE recap_date = CURDATE()");
+    const recapIds = todayRecaps.map((row) => row.id);
+    if (recapIds.length) {
+      await db.query("UPDATE daily_recaps SET recap_date = DATE_SUB(recap_date, INTERVAL 40 YEAR) WHERE id IN (?)", [recapIds]);
+    }
+    t.after(async () => {
+      if (recapIds.length) {
+        await db.query("UPDATE daily_recaps SET recap_date = DATE_ADD(recap_date, INTERVAL 40 YEAR) WHERE id IN (?)", [recapIds]);
+      }
+    });
+    const category = (await request("POST", "/api/category", { as: "admin", body: { name: "Kemasan Cat", icon: "x" } })).body.data;
+    const stockId = async (name, unitCost) => {
+      const [result] = await db.query(
+        `INSERT INTO stock_raw_items (name, category, unit, stock, minimum_stock, unit_cost, stock_value, is_active)
+         VALUES (?, 'Packaging', 'pcs', 100, 0, ?, ?, TRUE)`,
+        [name, unitCost, unitCost * 100]
+      );
+      return result.insertId;
+    };
+    const kopi = await stockId("Kopi Kemasan Uji", 100);
+    const plastikDine = await stockId("Plastik Dine Uji", 50);
+    const plastikTa = await stockId("Plastik TA Uji", 300);
+    const box = await stockId("Box TA Uji", 500);
+    const stockOf = async (id) => Number((await db.query("SELECT stock FROM stock_raw_items WHERE id = ?", [id]))[0][0].stock);
+
+    const created = await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: {
+        categoryId: category.id,
+        name: "Kopi Kemasan",
+        price: 20000,
+        ingredients: [
+          { stockItemId: kopi, quantity: 10 },
+          { stockItemId: plastikDine, quantity: 1, appliesTo: "dine_in" },
+          { stockItemId: plastikTa, quantity: 1, appliesTo: "take_away" },
+          // The same bahan in two lists is two lines.
+          { stockItemId: kopi, quantity: 2, appliesTo: "take_away" },
+        ],
+      },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const menu = created.body.data;
+    const menuNow = async () =>
+      (await request("GET", "/api/menu-item?includeUnavailable=true", { as: "admin" })).body.data.find((item) => item.id === menu.id);
+    let listed = await menuNow();
+    // Dine In 10 x 100 + 50; Take Away 10 x 100 + 300 + 2 x 100.
+    assert.deepEqual([listed.hppCost, listed.hppCostTakeAway], [1050, 1500]);
+    assert.deepEqual(
+      listed.ingredients.map((line) => [line.stockItemId, line.appliesTo, line.quantity]),
+      [[kopi, "semua", 10], [plastikDine, "dine_in", 1], [plastikTa, "take_away", 1], [kopi, "take_away", 2]]
+    );
+
+    const orderOf = (extra, quantity = 1) =>
+      request("POST", "/api/order", {
+        as: "cashier",
+        body: {
+          customerDetails: { name: "Kemasan", phone: "0812" },
+          orderType: "Offline",
+          orderStatus: "In Progress",
+          bills: { total: 20000 * quantity, tax: 0, totalWithTax: 20000 * quantity },
+          items: [{
+            id: `${category.id}-${menu.id}`,
+            sourceMenuItemId: menu.id,
+            name: menu.name,
+            quantity,
+            pricePerQuantity: 20000,
+            price: 20000 * quantity,
+          }],
+          paymentMethod: "Tunai",
+          ...extra,
+        },
+      });
+
+    const dineIn = await orderOf({ serviceType: "Dine In" }, 2);
+    assert.equal(dineIn.status, 201, JSON.stringify(dineIn.body));
+    assert.equal(dineIn.body.data.items[0].hppCost, 1050);
+    assert.deepEqual(
+      [await stockOf(kopi), await stockOf(plastikDine), await stockOf(plastikTa)],
+      [80, 98, 100]
+    );
+
+    const takeAway = await orderOf({ serviceType: "Take Away" });
+    assert.equal(takeAway.status, 201, JSON.stringify(takeAway.body));
+    assert.equal(takeAway.body.data.items[0].hppCost, 1500);
+    assert.deepEqual(
+      [await stockOf(kopi), await stockOf(plastikDine), await stockOf(plastikTa)],
+      [68, 98, 99]
+    );
+    const [costLines] = await db.query(
+      `SELECT c.stock_item_id, c.cost FROM order_item_costs c
+       JOIN order_items oi ON oi.id = c.order_item_id
+       WHERE oi.order_id = ? ORDER BY c.id`,
+      [takeAway.body.data._id ?? takeAway.body.data.id]
+    );
+    assert.deepEqual(costLines.map((line) => [line.stock_item_id, line.cost]), [[kopi, 1000], [plastikTa, 300], [kopi, 200]]);
+
+    // Deleting it returns what it took.
+    const removed = await request("DELETE", `/api/order/${takeAway.body.data._id ?? takeAway.body.data.id}`, { as: "admin" });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.deepEqual([await stockOf(kopi), await stockOf(plastikTa)], [80, 100]);
+
+    // Tambah ke banyak menu: once per menu and list; admins only.
+    const other = (await request("POST", "/api/menu-item", {
+      as: "admin",
+      body: { categoryId: category.id, name: "Teh Kemasan", price: 10000, ingredients: [{ stockItemId: kopi, quantity: 1 }] },
+    })).body.data;
+    const bulk = (as, body) => request("POST", "/api/menu-item/service-lines", { as, body });
+    const body = { stockItemId: box, quantity: 1, appliesTo: "take_away", menuItemIds: [menu.id, other.id] };
+    assert.equal((await bulk("cashier", body)).status, 403);
+    assert.equal((await bulk("admin", { ...body, appliesTo: "bungkus" })).status, 400);
+    assert.equal((await bulk("admin", { ...body, menuItemIds: [] })).status, 400);
+    const first = await bulk("admin", body);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.deepEqual(first.body.data, { added: [menu.id, other.id], skipped: [] });
+    const again = await bulk("admin", { ...body, menuItemIds: [menu.id] });
+    assert.deepEqual(again.body.data, { added: [], skipped: [menu.id] });
+    listed = await menuNow();
+    assert.deepEqual([listed.hppCost, listed.hppCostTakeAway], [1050, 2000]);
+    assert.equal(listed.ingredients.at(-1).stockItemId, box);
+  });
 });

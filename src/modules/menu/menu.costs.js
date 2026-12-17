@@ -9,7 +9,9 @@
 //   stock_semi_items.unit_cost    = with no portions in stock, its takaran
 //                                   standar: that composition over
 //                                   default_portions
-//   menu_item_prices.hpp_cost     = sum of the menu's menu_item_recipes and semi lines
+//   menu_item_prices.hpp_cost     = sum of the menu's menu_item_recipes and semi lines:
+//                                   the HPP Dine In (Take Away lines left
+//                                   out; the menu list adds HPP Take Away)
 //   gross_profit                  = regular_price - hpp_cost
 //   a package (Kategori Promo)    hpp_cost = 0: each sale counts the HPP of
 //                                   the menus in it (order snapshot); its
@@ -117,7 +119,8 @@ const refreshMenuCosts = async (
      JOIN (
        SELECT recipe_lines.menu_item_id, SUM(recipe_lines.cost) AS hpp
        FROM (
-         SELECT r.menu_item_id, r.cost FROM menu_item_recipes r ${filter("r")}
+         SELECT r.menu_item_id, r.cost FROM menu_item_recipes r
+         WHERE r.applies_to <> 'take_away'${menuIds ? " AND r.menu_item_id IN (?)" : ""}
          UNION ALL
          SELECT sm.menu_item_id, sm.cost FROM stock_semi_item_menus sm ${filter("sm")}
        ) recipe_lines

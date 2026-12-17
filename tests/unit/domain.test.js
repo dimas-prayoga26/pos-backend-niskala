@@ -40,14 +40,49 @@ describe("menu pricing", () => {
         // Pilihan (never itself) are kept once each.
         { semiItemId: 4, quantity: 1, substitutes: [{ semiItemId: 6, extraPrice: "2000" }, { semiItemId: 4, extraPrice: 1 }] },
         { semiItemId: "4", stockItemId: 9, quantity: 2 },
+        // Khusus Dine In / Take Away: a line of its own per list; olahan stay in every order.
+        { stockItemId: 4, quantity: 1, appliesTo: "take_away" },
+        { stockItemId: 4, quantity: 2, appliesTo: "take_away" },
+        { stockItemId: 7, quantity: 1, applies_to: "dine_in" },
+        { stockItemId: 8, quantity: 1, appliesTo: "kemana" },
+        { semiItemId: 5, quantity: 1, appliesTo: "take_away" },
       ],
     });
     assert.deepEqual(record.normalizedIngredients, [
-      { stockItemId: 4, semiItemId: null, quantity: 15, note: "", substitutes: [] },
-      { stockItemId: 7, semiItemId: null, quantity: 0.3, note: "", substitutes: [] },
-      { stockItemId: 8, semiItemId: null, quantity: 0.1235, note: "", substitutes: [] },
-      { stockItemId: null, semiItemId: 4, quantity: 3, note: "", substitutes: [{ semiItemId: 6, extraPrice: 2000 }] },
+      { stockItemId: 4, semiItemId: null, quantity: 15, appliesTo: "semua", note: "", substitutes: [] },
+      { stockItemId: 7, semiItemId: null, quantity: 0.3, appliesTo: "semua", note: "", substitutes: [] },
+      { stockItemId: 8, semiItemId: null, quantity: 1.1235, appliesTo: "semua", note: "", substitutes: [] },
+      { stockItemId: null, semiItemId: 4, quantity: 3, appliesTo: "semua", note: "", substitutes: [{ semiItemId: 6, extraPrice: 2000 }] },
+      { stockItemId: 4, semiItemId: null, quantity: 3, appliesTo: "take_away", note: "", substitutes: [] },
+      { stockItemId: 7, semiItemId: null, quantity: 1, appliesTo: "dine_in", note: "", substitutes: [] },
+      { stockItemId: null, semiItemId: 5, quantity: 1, appliesTo: "semua", note: "", substitutes: [] },
     ]);
+  });
+
+  it("tells which list an order uses: Take Away and Online take_away, the rest dine_in", () => {
+    const { serviceScopeOf } = require("../../src/modules/menu/menu.recipeLines");
+    assert.equal(serviceScopeOf({ orderType: "Offline", serviceType: "Take Away" }), "take_away");
+    assert.equal(serviceScopeOf({ orderType: "Online", serviceType: null }), "take_away");
+    assert.equal(serviceScopeOf({ orderType: "Offline", serviceType: "Dine In" }), "dine_in");
+    assert.equal(serviceScopeOf({ orderType: "Offline" }), "dine_in");
+    assert.equal(serviceScopeOf({ orderType: "Crew" }), "dine_in");
+    assert.equal(serviceScopeOf(), "dine_in");
+  });
+
+  it("checks Tambah ke banyak menu before touching anything", () => {
+    const { normalizeBulkInput } = require("../../src/modules/menu/menu.serviceLines");
+    assert.deepEqual(
+      normalizeBulkInput({ stockItemId: "3", quantity: "1.5", appliesTo: "take_away", menuItemIds: [2, "2", 5, "x"] }),
+      { stockItemId: 3, quantity: 1.5, appliesTo: "take_away", menuItemIds: [2, 5] }
+    );
+    for (const bad of [
+      { quantity: 1, appliesTo: "take_away", menuItemIds: [1] },
+      { stockItemId: 3, quantity: 0, appliesTo: "take_away", menuItemIds: [1] },
+      { stockItemId: 3, quantity: 1, appliesTo: "bungkus", menuItemIds: [1] },
+      { stockItemId: 3, quantity: 1, appliesTo: "dine_in", menuItemIds: [] },
+    ]) {
+      assert.throws(() => normalizeBulkInput(bad), { statusCode: 400 });
+    }
   });
 
   it("keeps the online price only when the item is on online platforms", () => {

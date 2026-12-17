@@ -4,6 +4,7 @@ const { requireRole } = require("../../shared/middleware/authorize");
 const { requireNumericId } = require("../../shared/middleware/validateParams");
 const {
   addMenuItem,
+  addMenuServiceLines,
   deleteMenuItem,
   getMenuItemSales,
   getMenuItems,
@@ -24,6 +25,8 @@ router.post("/", authenticate, staffOnly, addMenuItem);
 // The role check runs before multer so rejected uploads never touch the disk.
 router.post("/upload-image", authenticate, staffOnly, receiveImage, uploadMenuImage);
 router.put("/:id", authenticate, adminOnly, requireNumericId(), updateMenuItem);
+// Tambah ke banyak menu: one bahan into the recipe of many menus.
+router.post("/service-lines", authenticate, adminOnly, addMenuServiceLines);
 // Menu → Promo card: on/off (Tersedia) and Riwayat (who bought it).
 router.patch("/:id/availability", authenticate, adminOnly, requireNumericId(), setMenuItemAvailability);
 router.get("/:id/sales", authenticate, staffOnly, requireNumericId(), getMenuItemSales);
