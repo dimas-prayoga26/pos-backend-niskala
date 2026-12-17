@@ -2503,6 +2503,14 @@ describe("regressions", () => {
       options: [{ semiItemId: jeruk.id, name: "Nasi Daun Jeruk Pengganti", extraPrice: 2000, hppCost: 1100 }],
     }]);
 
+    // Dipakai di menu (the ⓘ in Stok): in its recipe, or only as a pengganti.
+    const semiUsage = await request("GET", "/api/stock-item/semi/usage", { as: "cashier" });
+    assert.equal(semiUsage.status, 200, JSON.stringify(semiUsage.body));
+    const usageOf = (id) => semiUsage.body.data.find((entry) => entry.semiItemId === id);
+    assert.deepEqual(usageOf(putih.id), { semiItemId: putih.id, menus: ["Rice Bowl Pengganti"], swapMenus: [] });
+    assert.deepEqual(usageOf(jeruk.id), { semiItemId: jeruk.id, menus: [], swapMenus: ["Rice Bowl Pengganti"] });
+    assert.equal((await request("GET", "/api/stock-item/semi/usage")).status, 401);
+
     const orderBody = (quantity, ingredientSwaps) => ({
       customerDetails: { name: "Pengganti" },
       orderType: "Offline",

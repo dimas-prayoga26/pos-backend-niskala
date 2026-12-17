@@ -70,6 +70,11 @@ const getSemiItems = asyncHandler(async (_req, res) => {
   res.status(200).json({ success: true, data: await SemiItem.findAll() });
 });
 
+// The menus each bahan olahan is in (its ⓘ in Stok).
+const getSemiItemUsage = asyncHandler(async (_req, res) => {
+  res.status(200).json({ success: true, data: await SemiItem.findUsage() });
+});
+
 const saveSemiItem = (isUpdate) =>
   asyncHandler(async (req, res, next) => {
     const id = isUpdate ? Number(req.params.id) : null;
@@ -254,6 +259,7 @@ module.exports = {
   deleteWaste,
   getProductions,
   getSemiItems,
+  getSemiItemUsage,
   getWastes,
   recordProduction,
   saveStandard,

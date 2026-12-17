@@ -21,6 +21,7 @@ const {
   deleteWaste,
   getProductions,
   getSemiItems,
+  getSemiItemUsage,
   getWastes,
   recordProduction,
   recordWaste,
@@ -57,6 +58,7 @@ router.patch("/supply/:id/stock", authenticate, requireNumericId(), staffOnly, u
 
 // Bahan olahan (stock_semi_items) and their cooking ("Catat Masak").
 router.get("/semi", authenticate, getSemiItems);
+router.get("/semi/usage", authenticate, getSemiItemUsage);
 router.post("/semi", authenticate, adminOnly, addSemiItem);
 router.delete(
   "/semi/productions/:productionId",

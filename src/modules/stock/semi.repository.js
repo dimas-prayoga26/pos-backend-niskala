@@ -279,6 +279,38 @@ const findRecipeMenuNames = async (id) => {
   return rows.map((row) => row.name);
 };
 
+// Every bahan olahan used in a menu: [{ semiItemId, menus, swapMenus }], the
+// names A to Z of the menus whose recipe has it and of those that only offer
+// it as a pengganti (menu_item_semi_substitutes).
+const findUsage = async () => {
+  const [[recipeRows], [swapRows]] = await Promise.all([
+    pool.query(
+      `SELECT DISTINCT sm.semi_item_id, mi.name
+       FROM stock_semi_item_menus sm
+       JOIN menu_items mi ON mi.id = sm.menu_item_id
+       ORDER BY mi.name ASC`
+    ),
+    pool.query(
+      `SELECT DISTINCT ms.substitute_semi_item_id AS semi_item_id, mi.name
+       FROM menu_item_semi_substitutes ms
+       JOIN menu_items mi ON mi.id = ms.menu_item_id
+       WHERE NOT EXISTS (
+         SELECT 1 FROM stock_semi_item_menus sm
+         WHERE sm.menu_item_id = ms.menu_item_id AND sm.semi_item_id = ms.substitute_semi_item_id
+       )
+       ORDER BY mi.name ASC`
+    ),
+  ]);
+  const usage = new Map();
+  const entry = (id) => {
+    if (!usage.has(id)) usage.set(id, { semiItemId: id, menus: [], swapMenus: [] });
+    return usage.get(id);
+  };
+  recipeRows.forEach((row) => entry(row.semi_item_id).menus.push(row.name));
+  swapRows.forEach((row) => entry(row.semi_item_id).swapMenus.push(row.name));
+  return [...usage.values()];
+};
+
 // Its composition goes with it; cooking history keeps the name (SET NULL).
 const remove = async (id) => {
   const [result] = await pool.query("DELETE FROM stock_semi_items WHERE id = ?", [id]);
@@ -804,6 +836,7 @@ module.exports = {
   findAll,
   findById,
   findRecipeMenuNames,
+  findUsage,
   isRawItemName,
   listProductions,
   listWastes,
