@@ -2079,7 +2079,7 @@ describe("regressions", () => {
     const kopi = await addRaw("Kopi Opname", 500, 100);
     const cocok = await addRaw("Teh Opname", 300, 10);
     const bebas = await addRaw("Es Opname", 0, 0, { isUnlimited: true });
-    const bukanResep = await addRaw("Aqua Opname", 10, 0, { isRecipeIngredient: false });
+    const tanpaCogs = await addRaw("Aqua Opname", 10, 0);
     const rawRow = async (id) => {
       const [[row]] = await db.query("SELECT stock, stock_value FROM stock_raw_items WHERE id = ?", [id]);
       return [Number(row.stock), Number(row.stock_value)];
@@ -2123,10 +2123,10 @@ describe("regressions", () => {
     const same = await opname("cashier", { kind: "raw", counts: [{ itemId: cocok, actualStock: 300 }] });
     assert.deepEqual([same.status, same.body.data.lines, same.body.message], [201, [], "Stok fisik cocok dengan sistem."]);
 
-    // A bahan that is not a Bahan Resep is counted too, and a stock below 0
+    // A bahan without a COGS is counted too, and a stock below 0
     // (sold before it was bought) is set right at the latest unit cost.
-    assert.equal((await opname("cashier", { kind: "raw", counts: [{ itemId: bukanResep, actualStock: 8 }] })).status, 201);
-    assert.equal((await rawRow(bukanResep))[0], 8);
+    assert.equal((await opname("cashier", { kind: "raw", counts: [{ itemId: tanpaCogs, actualStock: 8 }] })).status, 201);
+    assert.equal((await rawRow(tanpaCogs))[0], 8);
     await db.query("UPDATE stock_raw_items SET stock = -2, stock_value = 0, unit_cost = 50 WHERE id = ?", [cocok]);
     const minus = await opname("cashier", { kind: "raw", counts: [{ itemId: cocok, actualStock: 4 }] });
     assert.deepEqual(
@@ -3432,76 +3432,38 @@ describe("regressions", () => {
     assert.deepEqual((await request("GET", "/api/shopping/supply-purchases/drafts", { as: "cashier" })).body.data, []);
   });
 
-  it("offers only bahan resep to the recipe editors and keeps the bahan recipes use on", async () => {
-    const add = (body) =>
-      request("POST", "/api/stock-item", { as: "admin", body: { category: "Bahan", unit: "gr", stock: 0, ...body } });
-    const byName = async (name) =>
-      (await request("GET", "/api/stock-item", { as: "admin" })).body.data.find((item) => item.name === name);
-    const toggle = (id, isRecipeIngredient, as = "admin") =>
-      request("PATCH", `/api/stock-item/${id}/recipe-use`, { as, body: { isRecipeIngredient } });
+  it("has no Bahan Resep flag: the column is dropped at boot and every bahan fits a recipe", async () => {
+    const columns = async () =>
+      (await db.query("SHOW COLUMNS FROM stock_raw_items LIKE 'is_recipe_ingredient'"))[0].length;
+    assert.equal(await columns(), 0);
 
-    const susu = (await add({ name: "Susu Resep" })).body.data;
-    assert.equal(susu.isRecipeIngredient, true, "Tambah Stok starts as bahan resep");
-    const galon = (await add({ name: "Galon Bukan Resep", unit: "pcs", isRecipeIngredient: false })).body.data;
-    assert.equal(galon.isRecipeIngredient, false);
-
-    // A bahan first bought on a belanja nota is a bahan resep: Tambah Belanja lists only those.
-    const nota = await request("POST", "/api/shopping/purchases", {
+    // An older database still has the column, also with a bahan that was Bukan Resep.
+    await db.query("ALTER TABLE stock_raw_items ADD COLUMN is_recipe_ingredient BOOLEAN NOT NULL DEFAULT TRUE AFTER is_unlimited");
+    const galon = await request("POST", "/api/stock-item", {
       as: "admin",
-      body: {
-        requestId: "recipe-flag-0000000001",
-        date: "2026-10-30",
-        suplierName: "Toko Resep",
-        paymentSourceId: 1,
-        items: [
-          { itemName: "Tisu Belanja", quantity: 2, unit: "pcs", unitPrice: 5000 },
-          { itemName: "Plastik Belanja", quantity: 1, unit: "pcs", unitPrice: 3000 },
-        ],
-      },
+      body: { name: "Galon Tanpa Tanda", category: "Bahan", unit: "pcs", stock: 3 },
     });
-    assert.equal(nota.status, 201);
-    const tisu = await byName("Tisu Belanja");
-    assert.equal(tisu.isRecipeIngredient, true);
-    assert.equal((await toggle(tisu.id, false)).body.data.isRecipeIngredient, false);
+    assert.equal(galon.status, 201);
+    const id = galon.body.data.id;
+    await db.query("UPDATE stock_raw_items SET is_recipe_ingredient = FALSE WHERE id = ?", [id]);
+    await restartServer();
+    assert.equal(await columns(), 0);
 
-    assert.equal((await toggle(galon.id, true, "cashier")).status, 403);
-    assert.equal((await toggle(999999, true)).status, 404);
-    const marked = await toggle(galon.id, true);
-    assert.deepEqual([marked.status, marked.body.data.isRecipeIngredient], [200, true]);
-    assert.equal((await toggle(galon.id, false)).body.data.isRecipeIngredient, false);
+    const listed = (await request("GET", "/api/stock-item", { as: "admin" })).body.data.find((item) => item.id === id);
+    assert.deepEqual([listed.name, listed.stock, "isRecipeIngredient" in listed], ["Galon Tanpa Tanda", 3, false]);
+    assert.equal((await request("PATCH", `/api/stock-item/${id}/recipe-use`, { as: "admin", body: {} })).status, 404);
 
-    // Saving a recipe marks its bahan; a bahan a recipe uses cannot be turned off.
     const [[category]] = await db.query("SELECT id FROM categories ORDER BY id LIMIT 1");
     const menu = await request("POST", "/api/menu-item", {
       as: "admin",
-      body: {
-        categoryId: category.id,
-        name: "Latte Resep",
-        price: 20000,
-        ingredients: [{ stockItemId: susu.id, quantity: 150 }, { stockItemId: tisu.id, quantity: 1 }],
-      },
+      body: { categoryId: category.id, name: "Latte Tanpa Tanda", price: 20000, ingredients: [{ stockItemId: id, quantity: 1 }] },
     });
     assert.equal(menu.status, 201);
-    assert.equal((await byName("Tisu Belanja")).isRecipeIngredient, true);
     const semi = await request("POST", "/api/stock-item/semi", {
       as: "admin",
-      body: { name: "Es Batu Resep", unit: "porsi", portionSize: 1, components: [{ stockItemId: galon.id, quantity: 1 }] },
+      body: { name: "Es Tanpa Tanda", unit: "porsi", portionSize: 1, components: [{ stockItemId: id, quantity: 1 }] },
     });
     assert.equal(semi.status, 201);
-    assert.equal((await byName("Galon Bukan Resep")).isRecipeIngredient, true);
-    const blocked = await toggle(susu.id, false);
-    assert.equal(blocked.status, 409);
-    assert.equal(blocked.body.message, "Bahan masih dipakai di resep: Latte Resep. Hapus dari resep terlebih dahulu.");
-    assert.equal((await toggle(galon.id, false)).body.message, "Bahan masih dipakai di resep: Es Batu Resep. Hapus dari resep terlebih dahulu.");
-
-    // Adding the column marks only the bahan the recipes already use.
-    await db.query("ALTER TABLE stock_raw_items DROP COLUMN is_recipe_ingredient");
-    await restartServer();
-    const flags = [];
-    for (const name of ["Susu Resep", "Tisu Belanja", "Galon Bukan Resep", "Plastik Belanja"]) {
-      flags.push((await byName(name)).isRecipeIngredient);
-    }
-    assert.deepEqual(flags, [true, true, true, false]);
   });
 
   it("changes the unit of a bahan baku with its stock, COGS, recipes and purchase lines (1 galon = 19.000 ml)", async () => {
@@ -3901,7 +3863,6 @@ describe("regressions", () => {
     assert.equal(added.status, 201);
     assert.equal(added.body.data.stock, 0);
     assert.equal(added.body.data.averageCost, 0);
-    assert.equal(added.body.data.isRecipeIngredient, true);
 
     const duplicate = await request("POST", "/api/stock-item", {
       as: "admin",
@@ -3911,15 +3872,15 @@ describe("regressions", () => {
 
     // A hidden bahan keeps its unit, stock and COGS; the form sets the rest.
     await db.query(
-      `INSERT INTO stock_raw_items (name, category, unit, stock, minimum_stock, unit_cost, stock_value, is_active, is_recipe_ingredient)
-       VALUES ('Beras Uji', 'Makanan', 'kg', 15, 0, 4333, 65000, FALSE, FALSE)`
+      `INSERT INTO stock_raw_items (name, category, unit, stock, minimum_stock, unit_cost, stock_value, is_active)
+       VALUES ('Beras Uji', 'Makanan', 'kg', 15, 0, 4333, 65000, FALSE)`
     );
     const hiddenList = (await request("GET", "/api/stock-item", { as: "admin" })).body.data;
     assert.ok(!hiddenList.some((item) => item.name === "Beras Uji"));
 
     const back = await request("POST", "/api/stock-item", {
       as: "admin",
-      body: { name: "Beras Uji", category: "Bahan Makanan", unit: "gr", stock: 0, minimumStock: 5, isRecipeIngredient: true },
+      body: { name: "Beras Uji", category: "Bahan Makanan", unit: "gr", stock: 0, minimumStock: 5 },
     });
     assert.equal(back.status, 200);
     assert.equal(back.body.message, "Beras Uji diaktifkan lagi (satuan kg).");
@@ -3928,8 +3889,8 @@ describe("regressions", () => {
       ["kg", 15, 4333, 65000]
     );
     assert.deepEqual(
-      [back.body.data.category, back.body.data.minimumStock, back.body.data.isRecipeIngredient, back.body.data.isActive],
-      ["Bahan Makanan", 5, true, true]
+      [back.body.data.category, back.body.data.minimumStock, back.body.data.isActive],
+      ["Bahan Makanan", 5, true]
     );
     const list = (await request("GET", "/api/stock-item", { as: "admin" })).body.data;
     assert.ok(list.some((item) => item.name === "Beras Uji"));

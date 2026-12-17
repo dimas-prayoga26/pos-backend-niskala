@@ -68,9 +68,6 @@ CREATE TABLE IF NOT EXISTS stock_raw_items (
   stock_value DECIMAL(14,2) NOT NULL DEFAULT 0,
   supplier VARCHAR(150),
   is_unlimited BOOLEAN NOT NULL DEFAULT FALSE,
-  -- Bahan Resep: offered in the recipe editors (menu, bahan olahan).
-  -- A bahan first bought through belanja starts off; Tambah Stok starts on.
-  is_recipe_ingredient BOOLEAN NOT NULL DEFAULT TRUE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
