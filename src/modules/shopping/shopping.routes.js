@@ -18,6 +18,7 @@ const {
   getMerks,
   getPurchaseAttachment,
   getPurchaseDrafts,
+  getBelanjaNotas,
   getPurchaseNotas,
   getPurchases,
   getSupplyPurchaseAttachment,
@@ -53,6 +54,8 @@ router.put("/suppliers/:id", adminOnly, updateSupplier);
 router.delete("/suppliers/:id", adminOnly, requireNumericId(), deleteSupplier);
 
 // Belanja bahan baku (stock_raw_items).
+// Semua: posted nota of both kinds, one struk per belanja.
+router.get("/belanja-notas", getBelanjaNotas);
 router.get("/purchases", getPurchases);
 router.get("/purchases/notas", getPurchaseNotas);
 router.get("/purchases/drafts", staffOnly, getPurchaseDrafts);

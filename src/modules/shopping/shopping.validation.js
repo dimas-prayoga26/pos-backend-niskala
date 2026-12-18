@@ -48,6 +48,10 @@ const normalizeAdjustments = body => {
 const normalizeNota = (body, normalizeItem, { requireRequestId = true } = {}) => {
   const requestId = requireRequestId ? clean(body.requestId, 64, "ID permintaan") : undefined;
   if (requireRequestId && !/^[a-zA-Z0-9-]{16,64}$/.test(requestId)) throw createError(400, "ID permintaan tidak valid.");
+  // One belanja with bahan baku and barang Lainnya is saved as two nota that
+  // share a belanjaKey; the Semua history shows them as one struk.
+  const belanjaKey = body.belanjaKey == null || body.belanjaKey === "" ? undefined : String(body.belanjaKey);
+  if (belanjaKey !== undefined && !/^[a-zA-Z0-9-]{16,64}$/.test(belanjaKey)) throw createError(400, "ID belanja tidak valid.");
   const date = dateKey(body.date);
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 100) throw createError(400, "Isi 1 sampai 100 barang.");
   const status = body.status == null || body.status === "" ? "posted" : body.status;
@@ -55,6 +59,7 @@ const normalizeNota = (body, normalizeItem, { requireRequestId = true } = {}) =>
   const adjustments = normalizeAdjustments(body);
   return {
     ...(requireRequestId && { requestId }),
+    ...(belanjaKey && { belanjaKey }),
     date, ...reference(body.suplierId, body.suplierName, "suplierId", "suplierName", "Toko/sumber"),
     // A payment source (Kasir, Rekening Penjualan, ...) also posts saldo
     // keluar; a free-text paymentMethod (older clients) only labels the nota.
