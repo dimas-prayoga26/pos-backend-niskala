@@ -6,7 +6,7 @@ const userService = require("./user.service");
 // demo. / api-kemang.kopiniskala.com), so the cookie goes with the POS's own
 // requests and never with another website's.
 const authCookieOptions = {
-  maxAge: 1000 * 60 * 60 * 24 * 30,
+  maxAge: userService.SESSION_MAX_AGE_MS,
   httpOnly: true,
   sameSite: "lax",
   secure: config.nodeEnv === "production",
@@ -39,7 +39,10 @@ const login = asyncHandler(async (req, res) => {
 });
 
 // req.user is loaded fresh from the database by the authenticate middleware.
+// The POS asks for it on every load, so the login is renewed here: a device in
+// use never reaches the end of its 30 days.
 const getUserData = asyncHandler(async (req, res) => {
+  res.cookie("accessToken", userService.signAccessToken(req.user._id), authCookieOptions);
   res.status(200).json({ success: true, data: req.user });
 });
 

@@ -5,7 +5,15 @@ const config = require("../../config/env");
 const User = require("./user.repository");
 
 const ALLOWED_ROLES = ["admin", "cashier"];
-const ACCESS_TOKEN_TTL = "1d";
+
+// A login lasts as long as its cookie (it was 1 day against a 30-day cookie,
+// so a refresh the next day landed on the login page). GET /api/user renews
+// both, so a device that opens the POS within 30 days stays logged in.
+const SESSION_DAYS = 30;
+const SESSION_MAX_AGE_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
+
+const signAccessToken = (userId) =>
+  jwt.sign({ _id: userId }, config.accessTokenSecret, { expiresIn: `${SESSION_DAYS}d` });
 
 const toRole = (role) => {
   const normalizedRole = String(role || "").toLowerCase();
@@ -103,11 +111,7 @@ const login = async ({ email, password }) => {
     throw createHttpError(401, "Invalid Credentials");
   }
 
-  const accessToken = jwt.sign({ _id: user._id }, config.accessTokenSecret, {
-    expiresIn: ACCESS_TOKEN_TTL,
-  });
-
-  return { accessToken, user: publicUser };
+  return { accessToken: signAccessToken(user._id), user: publicUser };
 };
 
 const verifyAccessToken = (accessToken) =>
@@ -119,6 +123,8 @@ module.exports = {
   login,
   register,
   remove,
+  SESSION_MAX_AGE_MS,
+  signAccessToken,
   update,
   verifyAccessToken,
 };
