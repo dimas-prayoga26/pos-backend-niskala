@@ -19,6 +19,7 @@ const { createPaymentSourceService } = require("../../src/modules/paymentSources
 const { RECEIPT_TARGETS, createAttachmentService } = require("../../src/modules/shopping/shopping.attachments");
 const { createSupplyShoppingService } = require("../../src/modules/shopping/shopping.supply");
 const { createShoppingSummary } = require("../../src/modules/shopping/shopping.summary");
+const { createBelanjaHistory } = require("../../src/modules/shopping/shopping.belanja");
 const { createShoppingService: createShoppingModel } = require("../../src/modules/shopping/shopping.service");
 const { convertQuantity } = require("../../src/modules/shopping/shopping.validation");
 const database = `pos_shopping_test_${crypto.randomBytes(6).toString("hex")}`;
@@ -562,6 +563,46 @@ let testPool, created = false, receiptDir;
   await assert.rejects(supply.listNotas({category:"Lain-lain"}),error=>error.status===400);
   assert.ok((await supply.list({search:"Kategori"})).itemGroups.length>=4,"no category lists them all");
   await assert.rejects(supply.list({category:"Lain-lain"}),error=>error.status===400);
+  // Semua: a belanja of bahan baku and barang Lainnya is saved as two nota
+  // sharing a belanjaKey and listed as one struk, bahan baku first; every
+  // other nota is a struk of its own. A search hit on one nota shows the whole belanja.
+  const belanja = createBelanjaHistory([shopping.notaEngine, supply.notaEngine]);
+  const belanjaKey = crypto.randomBytes(16).toString("hex");
+  const campur = {date:"2026-11-20",suplierName:"Toko Campur",paymentSourceId:kasir.id,belanjaKey};
+  const mixedSupply = await supply.save({...campur,requestId:crypto.randomUUID(),items:[{itemName:"Sabun Cuci",category:"Perlengkapan",quantity:2,unit:"pcs",unitPrice:5000}]},1);
+  const mixedRaw = await shopping.save({...campur,requestId:crypto.randomUUID(),items:[{stockItemId:first.id,quantity:100,unit:"gr",unitPrice:60}]},1);
+  const alone = await supply.save({date:"2026-11-20",suplierName:"Toko Sendiri",paymentSourceId:kasir.id,requestId:crypto.randomUUID(),items:[{itemName:"Sapu Lidi",category:"Operasional",quantity:1,unit:"pcs",unitPrice:7000}]},1);
+  await assert.rejects(supply.save({...campur,belanjaKey:"bad key!",requestId:crypto.randomUUID(),items:[{itemName:"Sabun Cuci",quantity:1,unit:"pcs",unitPrice:1}]},1),error=>error.status===400);
+  const november = await belanja.listPosted({from:"2026-11-20",to:"2026-11-20"});
+  assert.deepEqual([november.total,november.totalSpending],[2,10000+6000+7000]);
+  const mixedStruk = november.struks.find(struk=>struk.key===belanjaKey);
+  assert.deepEqual(mixedStruk.parts.map(part=>[part.kind,part.id]),[["raw",mixedRaw.id],["supply",mixedSupply.id]]);
+  assert.deepEqual([mixedStruk.supplierName,mixedStruk.total,mixedStruk.date],["Toko Campur",16000,"2026-11-20"]);
+  assert.deepEqual(november.struks.find(struk=>struk.key===`supply-${alone.id}`).parts.map(part=>part.id),[alone.id]);
+  const searched = await belanja.listPosted({search:"Sabun Cuci"});
+  assert.deepEqual(searched.struks.map(struk=>struk.parts.length),[2]);
+  assert.equal(searched.totalSpending,16000);
+  assert.equal((await belanja.listPosted({from:"2026-11-20",to:"2026-11-20",pageSize:1,page:2})).struks.length,1);
+  // The category tabs still show each nota by itself.
+  assert.ok((await supply.listNotas({category:"Perlengkapan",search:"Toko Campur"})).notas.every(nota=>nota.kind==="supply"));
+  // Belanja saved in two parts before belanjaKey are paired once, when the
+  // column arrives: form nota (32-hex requestId) of one day, toko, sumber and
+  // user, made within two minutes.
+  const formId = () => crypto.randomBytes(16).toString("hex");
+  const oldPair = {date:"2026-12-16",suplierName:"Toko Lama",paymentSourceId:kasir.id};
+  const oldSupply = await supply.save({...oldPair,requestId:formId(),items:[{itemName:"Tisu",category:"Perlengkapan",quantity:1,unit:"pcs",unitPrice:3000}]},1);
+  const oldRaw = await shopping.save({...oldPair,requestId:formId(),items:[{stockItemId:first.id,quantity:10,unit:"gr",unitPrice:60}]},1);
+  const imported = await shopping.save({...oldPair,requestId:"rekap-desember-r1-p1",items:[{stockItemId:first.id,quantity:10,unit:"gr",unitPrice:60}]},1);
+  for (const table of ["history_stock_raw_purchases","history_stock_supply_purchases"]) {
+    await testPool.query(`ALTER TABLE ${table} DROP INDEX idx_${table.includes("raw") ? "raw" : "supply"}_purchases_belanja, DROP COLUMN belanja_key`);
+  }
+  await ensureNotaSchema(testPool);
+  const keyOf = async (table,id) => (await testPool.query(`SELECT belanja_key FROM ${table} WHERE id=?`,[id]))[0][0].belanja_key;
+  const pairKey = await keyOf("history_stock_raw_purchases",oldRaw.id);
+  assert.equal(pairKey,`belanja-${oldRaw.id}-${oldSupply.id}`);
+  assert.equal(await keyOf("history_stock_supply_purchases",oldSupply.id),pairKey);
+  assert.equal(await keyOf("history_stock_raw_purchases",imported.id),null);
+  assert.equal(await keyOf("history_stock_raw_purchases",mixedRaw.id),null,"keys made before the column came back are gone with it");
   // A table from before 2026-12-14 (reference_id, no direction or links) is upgraded:
   // the links are filled from reference_id, direction from the amounts, and
   // reference_id goes. A row whose nota is gone keeps the column.

@@ -74,6 +74,51 @@ const ensureNotaSchema = async (db) => {
       await db.query(`ALTER TABLE ${items} ADD COLUMN pack_size DECIMAL(12,3) NULL AFTER unit`);
     }
   }
+
+  // belanja_key: the two nota of one belanja (its bahan baku and its barang
+  // Lainnya, saved together from Tambah Belanja) share it, so the Semua
+  // history shows them as one struk. NULL for a nota on its own.
+  let addedBelanjaKey = false;
+  for (const { prefix, purchases } of NOTA_TABLES) {
+    if (!(await columnsOf(db, purchases)).has("belanja_key")) {
+      await db.query(`ALTER TABLE ${purchases}
+        ADD COLUMN belanja_key VARCHAR(64) NULL AFTER request_id,
+        ADD INDEX idx_${prefix}_purchases_belanja (belanja_key)`);
+      addedBelanjaKey = true;
+    }
+  }
+  if (addedBelanjaKey) await linkSplitBelanja(db);
+};
+
+// Once, when belanja_key arrives: the belanja the form saved in two parts
+// before it (Kategori per baris, since 2026-12-16). A pair is a bahan baku and
+// a barang Lainnya nota made from the form (a 32-hex requestId, never an
+// import) on the same day, toko, sumber and user, within two minutes; one that
+// could pair with more than one other is left alone.
+const SPLIT_FORM_SINCE = "2026-12-16 00:00:00";
+const FORM_REQUEST_ID = "^[0-9a-f]{32}$";
+const linkSplitBelanja = async (db) => {
+  const [pairs] = await db.query(
+    `SELECT r.id AS rawId, s.id AS supplyId
+     FROM history_stock_raw_purchases r
+     JOIN history_stock_supply_purchases s
+       ON s.purchase_date = r.purchase_date AND s.suplier_id = r.suplier_id
+      AND s.payment_source_id <=> r.payment_source_id AND s.created_by <=> r.created_by
+      AND ABS(TIMESTAMPDIFF(SECOND, s.created_at, r.created_at)) <= 120
+     WHERE r.belanja_key IS NULL AND s.belanja_key IS NULL
+       AND r.created_at >= ? AND s.created_at >= ?
+       AND r.request_id REGEXP ? AND s.request_id REGEXP ?`,
+    [SPLIT_FORM_SINCE, SPLIT_FORM_SINCE, FORM_REQUEST_ID, FORM_REQUEST_ID]
+  );
+  const counts = (key) => pairs.reduce((map, pair) => map.set(pair[key], (map.get(pair[key]) || 0) + 1), new Map());
+  const raws = counts("rawId");
+  const supplies = counts("supplyId");
+  for (const { rawId, supplyId } of pairs) {
+    if (raws.get(rawId) !== 1 || supplies.get(supplyId) !== 1) continue;
+    const key = `belanja-${rawId}-${supplyId}`;
+    await db.query("UPDATE history_stock_raw_purchases SET belanja_key = ? WHERE id = ? AND belanja_key IS NULL", [key, rawId]);
+    await db.query("UPDATE history_stock_supply_purchases SET belanja_key = ? WHERE id = ? AND belanja_key IS NULL", [key, supplyId]);
+  }
 };
 
 module.exports = { ensureNotaSchema };

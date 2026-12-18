@@ -7,6 +7,9 @@ const shopping = require("./shopping.service");
 const supplyShopping = require("./shopping.supply");
 const shoppingLogs = require("./shopping.logs");
 const shoppingSummary = require("./shopping.summary");
+const { createBelanjaHistory } = require("./shopping.belanja");
+
+const belanjaHistory = createBelanjaHistory([shopping.notaEngine, supplyShopping.notaEngine]);
 
 const getSuppliers = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await shopping.suppliers() });
@@ -20,6 +23,12 @@ const getMerks = asyncHandler(async (req, res) => {
 // The summary cards of the Belanja page for ?from=&to=.
 const getShoppingSummary = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await shoppingSummary.summary(req.query) });
+});
+
+// The Semua history: posted nota of both kinds, one struk per belanja
+// (?page=&search=&from=&to=&pageSize=).
+const getBelanjaNotas = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await belanjaHistory.listPosted(req.query) });
 });
 
 // History button of the Belanja page (admins): every line created, changed
@@ -160,6 +169,7 @@ module.exports = {
   getSupplyPurchaseDrafts: supply.listDrafts,
   getSupplyPurchaseNotas: supply.listNotas,
   getSupplyPurchases: supply.list,
+  getBelanjaNotas,
   getMerks,
   getShoppingActivityLogs,
   getShoppingSummary,

@@ -360,11 +360,11 @@ const createNotaEngine = (db, cfg) => {
         // The header goes first (as it always has), then the lines are checked.
         const [header] = await connection.query(
           `INSERT INTO ${cfg.purchases}
-            (request_id, payload_hash, purchase_date, suplier_id, suplier_name, payment_method, payment_source_id, note,
+            (request_id, belanja_key, payload_hash, purchase_date, suplier_id, suplier_name, payment_method, payment_source_id, note,
              subtotal, shipping_cost, discount_amount, tax_amount, total, discount_type, discount_value, tax_percent,
              status, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
-          [data.requestId, hash, ...notaValues(data, supplier, source, totals), userId]
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+          [data.requestId, data.belanjaKey || null, hash, ...notaValues(data, supplier, source, totals), userId]
         );
         const stocksById = await checkLines(connection, data.items);
         await insertLines(connection, header.insertId, withUnits(data.items, stocksById), totals, stocksById);
@@ -615,6 +615,8 @@ const createNotaEngine = (db, cfg) => {
     return headers.map(header => ({
       id: header.id,
       kind: cfg.kind,
+      // Shared with the other nota of the same belanja (shopping.belanja).
+      ...(header.belanja_key && { belanjaKey: header.belanja_key }),
       date: header.purchase_date,
       suplierId: header.suplier_id,
       supplierName: header.suplier_name,
@@ -696,6 +698,32 @@ const createNotaEngine = (db, cfg) => {
   // keeps the nota holding a barang of that kategori, by its current one.
   // totalSpending is the Grand Total of every matching nota (all pages).
   // from/to keep a period (dateRange); pageSize (up to 1000) is for exports.
+  // The search box of the history: toko, barang, merk (and kategori of barang
+  // Lainnya), as SQL on the nota alias p with its params.
+  const searchCondition = (search = "") => {
+    const keyword = `%${String(search).slice(0, 150)}%`;
+    return {
+      sql: `(p.suplier_name LIKE ? OR EXISTS (
+         SELECT 1 FROM ${cfg.items} si LEFT JOIN merk sm ON sm.id = si.merk_id WHERE si.purchase_id = p.id
+           AND (si.item_name LIKE ? OR sm.name LIKE ?${cfg.lineCategory ? " OR si.category LIKE ?" : ""})))`,
+      params: [keyword, keyword, keyword, ...(cfg.lineCategory ? [keyword] : [])],
+    };
+  };
+  // Posted nota (with their lines, bukti and deleted lines) WHERE whereSql on
+  // the alias p, newest first.
+  const findPosted = async (whereSql, params, { limit, offset } = {}) => {
+    const [headers] = await db.query(
+      `SELECT p.*, u.name AS created_by_name, pu.name AS posted_by_name
+       FROM ${cfg.purchases} p
+       LEFT JOIN users u ON u.id = p.created_by
+       LEFT JOIN users pu ON pu.id = p.posted_by
+       WHERE p.status = 'posted' AND ${whereSql}
+       ORDER BY p.purchase_date DESC, p.id DESC${limit == null ? "" : " LIMIT ? OFFSET ?"}`,
+      [...params, ...(limit == null ? [] : [limit, offset || 0])]
+    );
+    return describeNotas(headers, { posted: true });
+  };
+
   const listPosted = async ({ page = 1, search = "", category = "", from, to, pageSize } = {}) => {
     page = Math.max(1, Math.floor(Number(page) || 1));
     const period = dateRange({ from, to });
@@ -703,31 +731,19 @@ const createNotaEngine = (db, cfg) => {
     if (category && !cfg.categories?.includes(category)) {
       throw createError(400, cfg.categories ? `Kategori harus ${cfg.categories.join(", ")}.` : "Kategori tidak dikenal.");
     }
-    const keyword = `%${String(search).slice(0, 150)}%`;
-    const where = `p.status = 'posted'
-       AND (p.suplier_name LIKE ? OR EXISTS (
-         SELECT 1 FROM ${cfg.items} si LEFT JOIN merk sm ON sm.id = si.merk_id WHERE si.purchase_id = p.id
-           AND (si.item_name LIKE ? OR sm.name LIKE ?${cfg.lineCategory ? " OR si.category LIKE ?" : ""})))
+    const keyword = searchCondition(search);
+    const where = `${keyword.sql}
        ${category ? `AND EXISTS (
          SELECT 1 FROM ${cfg.items} ci LEFT JOIN ${cfg.stockTable} cs ON cs.id = ci.${cfg.itemFk}
          WHERE ci.purchase_id = p.id AND COALESCE(cs.category, ci.category) = ?)` : ""}${period.sql}`;
-    const params = [keyword, keyword, keyword, ...(cfg.lineCategory ? [keyword] : []), ...(category ? [category] : []), ...period.params];
+    const params = [...keyword.params, ...(category ? [category] : []), ...period.params];
     const [[count]] = await db.query(
-      `SELECT COUNT(*) AS total, COALESCE(SUM(p.total), 0) AS spending FROM ${cfg.purchases} p WHERE ${where}`,
+      `SELECT COUNT(*) AS total, COALESCE(SUM(p.total), 0) AS spending FROM ${cfg.purchases} p
+       WHERE p.status = 'posted' AND ${where}`,
       params
     );
-    const [headers] = await db.query(
-      `SELECT p.*, u.name AS created_by_name, pu.name AS posted_by_name
-       FROM ${cfg.purchases} p
-       LEFT JOIN users u ON u.id = p.created_by
-       LEFT JOIN users pu ON pu.id = p.posted_by
-       WHERE ${where}
-       ORDER BY p.purchase_date DESC, p.id DESC
-       LIMIT ? OFFSET ?`,
-      [...params, size, (page - 1) * size]
-    );
     return {
-      notas: await describeNotas(headers, { posted: true }),
+      notas: await findPosted(where, params, { limit: size, offset: (page - 1) * size }),
       total: Number(count.total),
       totalSpending: Number(count.spending),
       page,
@@ -740,6 +756,12 @@ const createNotaEngine = (db, cfg) => {
     removeDraft,
     listDrafts,
     listPosted,
+    // For the Semua history (shopping.belanja): one belanja across both kinds.
+    db,
+    kind: cfg.kind,
+    purchasesTable: cfg.purchases,
+    searchCondition,
+    findPosted,
     updateItem: (id, body, user) => changeLine(id, { patch: body || {} }, user),
     deleteItem: (id, user) => changeLine(id, { remove: true }, user),
   };

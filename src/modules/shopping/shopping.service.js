@@ -300,6 +300,8 @@ const createShoppingService = (db, { receiptDir } = {}) => {
     removeDraft: nota.removeDraft,
     listDrafts: nota.listDrafts,
     listNotas: nota.listPosted,
+    // The engine itself, for the Semua history (shopping.belanja).
+    notaEngine: nota,
     updateItem: nota.updateItem,
     deleteItem: nota.deleteItem,
     list,
