@@ -306,7 +306,7 @@
     "content-type": "application/json; charset=utf-8",
     "cache-control": null,
     "x-robots-tag": null,
-    "set-cookie": null
+    "set-cookie": "accessToken=<jwt>; Max-Age=2592000; Path=/; Expires=<date>; HttpOnly; SameSite=Lax"
    },
    "body": {
     "success": true,
