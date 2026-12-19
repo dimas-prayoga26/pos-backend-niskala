@@ -1019,6 +1019,76 @@ describe("regressions", () => {
     assert.equal(new Set([...first.logs, ...second.logs].map((log) => log.id)).size, first.logs.length + second.logs.length);
   });
 
+  it("opens Pengeluaran and the sumber pembayaran to admins only, the merk of Stok Bahan to kasir too", async () => {
+    const statusOf = async (method, path, as, body) => (await request(method, path, { as, body })).status;
+    for (const path of [
+      "/api/shopping/belanja-notas",
+      "/api/shopping/purchases",
+      "/api/shopping/purchases/notas",
+      "/api/shopping/purchases/drafts",
+      "/api/shopping/supply-purchases/notas",
+      "/api/shopping/summary",
+      "/api/shopping/suppliers",
+      "/api/payment-source",
+    ]) {
+      assert.equal(await statusOf("GET", path, "cashier"), 403, path);
+      assert.equal(await statusOf("GET", path, "admin"), 200, path);
+    }
+    assert.equal(await statusOf("POST", "/api/shopping/purchases", "cashier", { status: "draft" }), 403);
+    assert.equal(await statusOf("PATCH", "/api/shopping/belanja-notas/raw/1", "cashier", { date: "2026-10-01" }), 403);
+    assert.equal(await statusOf("DELETE", "/api/shopping/belanja-notas/raw/1", "cashier"), 403);
+    // What kasir do open: Stok Bahan and Rekap.
+    for (const path of ["/api/shopping/merks", "/api/stock-item", "/api/recap/daily", "/api/order"]) {
+      assert.equal(await statusOf("GET", path, "cashier"), 200, path);
+    }
+  });
+
+  it("corrects the tanggal of a posted nota and deletes it, with both kept in the History of Belanja", async () => {
+    const made = await request("POST", "/api/shopping/purchases", {
+      as: "admin",
+      body: {
+        requestId: "koreksi-nota-000001",
+        date: "2026-10-18",
+        suplierName: "Toko Koreksi",
+        paymentMethod: "Cash",
+        items: [{ itemName: "Daun Koreksi", quantity: 25, unit: "gr", unitPrice: 100 }],
+      },
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const { id } = made.body.data;
+    const notas = async () =>
+      (await request("GET", "/api/shopping/belanja-notas?search=Toko%20Koreksi", { as: "admin" })).body.data;
+    const stockOf = async () => {
+      const [[row]] = await db.query("SELECT stock FROM stock_raw_items WHERE name = 'Daun Koreksi'");
+      return Number(row.stock);
+    };
+    assert.equal(await stockOf(), 25);
+
+    const path = `/api/shopping/belanja-notas/raw/${id}`;
+    const corrected = await request("PATCH", path, { as: "admin", body: { date: "2026-10-17" } });
+    assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
+    assert.equal((await notas()).struks[0].date, "2026-10-17");
+    assert.equal((await request("PATCH", path, { as: "admin", body: {} })).status, 400);
+    assert.equal((await request("PATCH", `/api/shopping/belanja-notas/lain/${id}`, { as: "admin", body: { date: "2026-10-17" } })).status, 404);
+
+    const removed = await request("DELETE", `${path}?struk=1`, { as: "admin" });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+    assert.deepEqual(removed.body.data.notas, [{ kind: "raw", id, total: 2500 }]);
+    assert.equal((await notas()).total, 0);
+    assert.equal(await stockOf(), 0);
+    assert.equal((await request("DELETE", path, { as: "admin" })).status, 404);
+
+    const logs = (await request("GET", "/api/shopping/activity-logs", { as: "admin" })).body.data.logs.slice(0, 2);
+    assert.deepEqual(
+      logs.map((log) => [log.action, log.itemName, log.supplierName]),
+      [
+        ["delete", "Daun Koreksi", "Toko Koreksi"],
+        ["edit", `Nota #${id}`, "Toko Koreksi"],
+      ]
+    );
+    assert.deepEqual([logs[1].oldData.nota.date, logs[1].newData.nota.date], ["2026-10-18", "2026-10-17"]);
+  });
+
   it("keeps Socket.IO off while Pusher carries realtime, answering old pages at once", async () => {
     const polling = await fetch(`${server.baseUrl}/socket.io/?EIO=4&transport=polling`);
     assert.equal(polling.status, 410);
@@ -2991,11 +3061,7 @@ describe("regressions", () => {
     assert.equal(noBahan.body.message, "Pilih minimal satu bahan baku.");
   });
 
-  it("posts saldo keluar for a purchase and serves its bukti nota only to logged-in users", async () => {
-    // Kasir see the sources to fill in a draft, never their saldo.
-    const cashierList = await request("GET", "/api/payment-source", { as: "cashier" });
-    assert.equal(cashierList.status, 200);
-    assert.deepEqual(cashierList.body.data.map((source) => source.balance), [null, null, null]);
+  it("posts saldo keluar for a purchase and serves its bukti nota only to admins", async () => {
     assert.equal((await request("GET", "/api/payment-source/1/mutations", { as: "cashier" })).status, 403);
     const sources = await request("GET", "/api/payment-source", { as: "admin" });
     assert.deepEqual(sources.body.data.map((source) => source.name), ["Kasir (Tunai)", "Rekening Penjualan", "Niskala"]);
@@ -3062,7 +3128,8 @@ describe("regressions", () => {
 
     const anonymous = await fetch(`${server.baseUrl}${attachment.url}`);
     assert.equal(anonymous.status, 401);
-    const photo = await fetch(`${server.baseUrl}${attachment.url}`, { headers: { Cookie: cookies.cashier } });
+    assert.equal((await request("GET", attachment.url, { as: "cashier" })).status, 403);
+    const photo = await fetch(`${server.baseUrl}${attachment.url}`, { headers: { Cookie: cookies.admin } });
     assert.equal(photo.status, 200);
     assert.equal(photo.headers.get("content-type"), "image/png");
     assert.equal(photo.headers.get("x-content-type-options"), "nosniff");
@@ -3070,7 +3137,7 @@ describe("regressions", () => {
     // Receipts are never reachable through the public /uploads folder.
     assert.equal((await fetch(`${server.baseUrl}/uploads/../storage/purchase-receipts`)).status, 404);
 
-    const list = await request("GET", "/api/shopping/purchases?search=Gula%20Saldo", { as: "cashier" });
+    const list = await request("GET", "/api/shopping/purchases?search=Gula%20Saldo", { as: "admin" });
     assert.deepEqual(list.body.data.itemGroups[0].histories[0].attachments.map((row) => row.id), [attachment.id]);
     assert.equal(list.body.data.itemGroups[0].histories[0].paymentMethod, "Kasir (Tunai)");
 
@@ -3202,7 +3269,7 @@ describe("regressions", () => {
 
     // A draft keeps its merk until it is posted.
     const draft = await request("POST", "/api/shopping/purchases", {
-      as: "cashier",
+      as: "admin",
       body: {
         requestId: "merk-purchase-draft-01",
         date: "2026-10-04",
@@ -3213,7 +3280,7 @@ describe("regressions", () => {
       },
     });
     assert.equal(draft.status, 201, JSON.stringify(draft.body));
-    const drafts = (await request("GET", "/api/shopping/purchases/drafts", { as: "cashier" })).body.data;
+    const drafts = (await request("GET", "/api/shopping/purchases/drafts", { as: "admin" })).body.data;
     const [draftLine] = drafts.find((row) => row.id === draft.body.data.id).items;
     assert.equal(draftLine.merkName, "Sariwangi");
     // Not bought yet: a draft does not list its barang under the merk.
@@ -3330,7 +3397,7 @@ describe("regressions", () => {
     const adjusted = await request("PATCH", `/api/stock-item/supply/${byName["Brosur Uji"].id}/stock`, { as: "cashier", body: { stock: 200 } });
     assert.deepEqual([adjusted.body.data.stock, adjusted.body.data.stockValue], [200, 60000]);
 
-    const history = await request("GET", "/api/shopping/supply-purchases?search=Brosur", { as: "cashier" });
+    const history = await request("GET", "/api/shopping/supply-purchases?search=Brosur", { as: "admin" });
     assert.deepEqual(
       [history.body.data.itemGroups[0].itemName, history.body.data.itemGroups[0].category, history.body.data.itemGroups[0].histories[0].paymentMethod],
       ["Brosur Uji", "Promosi", "Cash"]
@@ -3343,7 +3410,7 @@ describe("regressions", () => {
     const [receipt] = uploaded.body.data;
     assert.match(receipt.url, /^\/api\/shopping\/supply-purchase-attachments\/\d+$/);
     assert.equal((await fetch(`${server.baseUrl}${receipt.url}`)).status, 401);
-    const photo = await fetch(`${server.baseUrl}${receipt.url}`, { headers: { Cookie: cookies.cashier } });
+    const photo = await fetch(`${server.baseUrl}${receipt.url}`, { headers: { Cookie: cookies.admin } });
     assert.deepEqual([photo.status, photo.headers.get("content-type")], [200, "image/png"]);
     assert.equal((await request("DELETE", receipt.url, { as: "admin" })).status, 200);
 
@@ -3357,7 +3424,7 @@ describe("regressions", () => {
     assert.deepEqual([afterDelete.body.data.itemGroups[0].stockItemId, afterDelete.body.data.itemGroups[0].itemName], [null, "Brosur Uji"]);
   });
 
-  it("lets kasir save a draft nota with its footer and only admins post it", async () => {
+  it("saves a draft nota with its footer, posts it, and throws a draft away, admins only", async () => {
     const nota = {
       date: "2026-10-30",
       suplierName: "Toko Draft",
@@ -3369,24 +3436,22 @@ describe("regressions", () => {
       items: [{ itemName: "Kopi Draft", quantity: 1, unit: "kg", unitPrice: 100000 }],
     };
     // 100000 - 5000 + 10450 (PPN 11% of 95000) + 10000
-    assert.equal((await request("POST", "/api/shopping/purchases", { as: "cashier", body: { ...nota, requestId: "draft-nota-0000000001" } })).status, 403);
-    const draft = await request("POST", "/api/shopping/purchases", {
-      as: "cashier",
-      body: { ...nota, requestId: "draft-nota-0000000002", status: "draft" },
-    });
+    const draftBody = { ...nota, requestId: "draft-nota-0000000002", status: "draft" };
+    assert.equal((await request("POST", "/api/shopping/purchases", { as: "cashier", body: draftBody })).status, 403);
+    const draft = await request("POST", "/api/shopping/purchases", { as: "admin", body: draftBody });
     assert.equal(draft.status, 201);
     assert.deepEqual([draft.body.data.status, draft.body.data.total], ["draft", 115450]);
-    const drafts = await request("GET", "/api/shopping/purchases/drafts", { as: "cashier" });
+    const drafts = await request("GET", "/api/shopping/purchases/drafts", { as: "admin" });
     assert.deepEqual(
       drafts.body.data.map((row) => [row.id, row.createdBy, row.taxAmount, row.items[0].itemName]),
-      [[draft.body.data.id, "cashier", 10450, "Kopi Draft"]]
+      [[draft.body.data.id, "admin", 10450, "Kopi Draft"]]
     );
     const stockNames = (await request("GET", "/api/stock-item", { as: "admin" })).body.data.map((item) => item.name);
     assert.equal(stockNames.includes("Kopi Draft"), false);
 
     const photo = new FormData();
     photo.append("files", new Blob([TINY_PNG], { type: "image/png" }), "nota-draft.png");
-    const draftPhoto = await request("POST", `/api/shopping/purchases/${draft.body.data.id}/attachments`, { as: "cashier", body: photo });
+    const draftPhoto = await request("POST", `/api/shopping/purchases/${draft.body.data.id}/attachments`, { as: "admin", body: photo });
     assert.equal(draftPhoto.status, 201);
 
     const asCashier = await request("PUT", `/api/shopping/purchases/${draft.body.data.id}`, {
@@ -3404,32 +3469,32 @@ describe("regressions", () => {
     const kopi = (await request("GET", "/api/stock-item", { as: "admin" })).body.data.find((item) => item.name === "Kopi Draft");
     assert.deepEqual([kopi.unit, kopi.stock, kopi.stockValue], ["kg", 1, 115450]);
     assert.deepEqual((await request("GET", "/api/shopping/purchases/drafts", { as: "admin" })).body.data, []);
-    // The posted nota now shows in the Per Nota history, for kasir too.
-    const notas = await request("GET", "/api/shopping/purchases/notas?search=Kopi%20Draft", { as: "cashier" });
+    // The posted nota now shows in the Per Nota history.
+    const notas = await request("GET", "/api/shopping/purchases/notas?search=Kopi%20Draft", { as: "admin" });
     assert.equal(notas.status, 200);
     assert.deepEqual(
       notas.body.data.notas.map((row) => [row.id, row.total, row.items.length]),
       [[draft.body.data.id, 115450, 1]]
     );
     assert.equal((await request("GET", "/api/shopping/supply-purchases/notas?category=Lain-lain", { as: "admin" })).status, 400);
-    // The summary cards of the Belanja page, for kasir too.
-    const summary = await request("GET", "/api/shopping/summary", { as: "cashier" });
+    // The summary cards of the Belanja page.
+    const summary = await request("GET", "/api/shopping/summary", { as: "admin" });
     assert.equal(summary.status, 200);
     assert.ok(summary.body.data.bahanBaku.total >= 115450 && "asetPeralatan" in summary.body.data);
     assert.equal((await request("GET", "/api/shopping/summary?from=2026-13-01", { as: "admin" })).status, 400);
     assert.equal((await request("DELETE", `/api/shopping/purchases/${draft.body.data.id}`, { as: "admin" })).status, 409);
-    // Once posted, only admins change its photos.
+    // Posted, it keeps its photos until an admin takes them off.
     assert.equal((await request("DELETE", draftPhoto.body.data[0].url, { as: "cashier" })).status, 403);
     assert.equal((await request("DELETE", draftPhoto.body.data[0].url, { as: "admin" })).status, 200);
 
-    // Kasir may throw away their own draft.
     const second = await request("POST", "/api/shopping/supply-purchases", {
-      as: "cashier",
+      as: "admin",
       body: { ...nota, requestId: "draft-nota-0000000003", status: "draft", items: [{ itemName: "Lap Draft", category: "Perlengkapan", quantity: 3, unit: "pcs", unitPrice: 5000 }] },
     });
     assert.equal(second.status, 201);
-    assert.equal((await request("DELETE", `/api/shopping/supply-purchases/${second.body.data.id}`, { as: "cashier" })).status, 200);
-    assert.deepEqual((await request("GET", "/api/shopping/supply-purchases/drafts", { as: "cashier" })).body.data, []);
+    assert.equal((await request("DELETE", `/api/shopping/supply-purchases/${second.body.data.id}`, { as: "cashier" })).status, 403);
+    assert.equal((await request("DELETE", `/api/shopping/supply-purchases/${second.body.data.id}`, { as: "admin" })).status, 200);
+    assert.deepEqual((await request("GET", "/api/shopping/supply-purchases/drafts", { as: "admin" })).body.data, []);
   });
 
   it("has no Bahan Resep flag: the column is dropped at boot and every bahan fits a recipe", async () => {
@@ -4099,7 +4164,7 @@ describe("regressions", () => {
     await db.query("UPDATE history_stock_raw_purchase_items SET stock_quantity = NULL WHERE id = ?", [seladaLine.id]);
     await db.query("UPDATE stock_raw_items SET stock = ?, stock_value = ?, unit_cost = ? WHERE id = ?", [...seladaBefore.slice(1), seladaId]);
 
-    const notas = await request("GET", "/api/shopping/purchases/notas?search=Pasar%20Rekap", { as: "cashier" });
+    const notas = await request("GET", "/api/shopping/purchases/notas?search=Pasar%20Rekap", { as: "admin" });
     assert.deepEqual(notas.body.data.notas[0].items.map((row) => [row.itemName, row.stockQuantity]), [["Selada Rekap", null], ["Gula Rekap", 200]]);
     const perItem = (await request("GET", "/api/shopping/purchases?search=Selada%20Rekap", { as: "admin" })).body.data;
     assert.equal(perItem.itemGroups[0].histories[0].stockQuantity, null);

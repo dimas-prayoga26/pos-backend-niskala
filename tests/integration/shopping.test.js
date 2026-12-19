@@ -430,12 +430,11 @@ let testPool, created = false, receiptDir;
   // Deleting a draft takes its photos along.
   const shoppingInDir = createShoppingModel(testPool,{receiptDir});
   const draft2 = await shopping.save({...draftPayload,requestId:crypto.randomUUID()},1);
-  const [draftPhoto] = await receipts.add(draft2.id,[{buffer:jpeg,originalname:"nota-draft.jpg"}],1,{onlyDraft:true});
+  const [draftPhoto] = await receipts.add(draft2.id,[{buffer:jpeg,originalname:"nota-draft.jpg"}],1);
   const draftPhotoPath = (await receipts.find(draftPhoto.id)).filePath;
   await shoppingInDir.removeDraft(draft2.id);
   assert.equal((await testPool.query("SELECT id FROM history_stock_raw_purchases WHERE id=?",[draft2.id]))[0].length,0);
   await assert.rejects(fs.access(draftPhotoPath));
-  await assert.rejects(receipts.add(footer.id,[{buffer:jpeg,originalname:"x.jpg"}],1,{onlyDraft:true}),error=>error.status===403);
   // Perlengkapan drafts work the same; a new item gets its category when posted.
   const supplyDraft = await supply.save({...supplyPayload,requestId:crypto.randomUUID(),status:"draft",items:[{itemName:"Sapu Draft",category:"Perlengkapan",quantity:2,unit:"pcs",unitPrice:15000}]},1);
   assert.equal((await testPool.query("SELECT id FROM stock_supply_items WHERE name='Sapu Draft'"))[0].length,0);
@@ -585,6 +584,87 @@ let testPool, created = false, receiptDir;
   assert.equal((await belanja.listPosted({from:"2026-11-20",to:"2026-11-20",pageSize:1,page:2})).struks.length,1);
   // The category tabs still show each nota by itself.
   assert.ok((await supply.listNotas({category:"Perlengkapan",search:"Toko Campur"})).notas.every(nota=>nota.kind==="supply"));
+  // Ubah Nota: both nota of a struk move to the right day, toko and sumber in
+  // one go. The stock stays, the saldo history follows, and the other sumber
+  // pays instead.
+  const allSources = async () => new Map((await sources.list({includeInactive:true})).map(source=>[source.id,source.balance]));
+  const stockOf = async id => { const [[row]] = await testPool.query("SELECT stock, stock_value, unit_cost FROM stock_raw_items WHERE id=?",[id]); return [Number(row.stock),Number(row.stock_value),Number(row.unit_cost)]; };
+  const ledgerOf = async (column,id) => (await testPool.query(`SELECT payment_source_id AS source, mutation_date AS day, amount_in AS masuk, amount_out AS keluar, reference_type AS type, note FROM history_payment_source_mutations WHERE ${column}=? ORDER BY id`,[id]))[0].map(row=>[row.source,row.day,Number(row.masuk),Number(row.keluar),row.type,row.note]);
+  const beforeSources = await allSources(), beforeStock = await stockOf(first.id);
+  await belanja.correctNota("supply",mixedSupply.id,{date:"2026-11-18"},1);
+  assert.deepEqual((await belanja.listPosted({from:"2026-11-18",to:"2026-11-18"})).struks.map(struk=>[struk.key,struk.date,struk.parts.length]),[[belanjaKey,"2026-11-18",2]]);
+  assert.deepEqual(await ledgerOf("raw_purchase_id",mixedRaw.id),[[kasir.id,"2026-11-18",0,6000,"purchase",`Belanja #${mixedRaw.id} - Toko Campur`]]);
+  assert.deepEqual(await allSources(),beforeSources,"a new date moves no money");
+  const bank = await sources.save({name:"Rekening Koreksi"});
+  await belanja.correctNota("raw",mixedRaw.id,{suplierName:"Toko Betul",paymentSourceId:bank.id,note:"salah input"},1);
+  const [corrected] = (await belanja.listPosted({search:"Toko Betul"})).struks;
+  assert.deepEqual(corrected.parts.map(part=>[part.kind,part.supplierName,part.paymentMethod,part.paymentSourceId,part.note,part.date,part.total]),[
+    ["raw","Toko Betul","Rekening Koreksi",bank.id,"salah input","2026-11-18",6000],
+    ["supply","Toko Betul","Rekening Koreksi",bank.id,"salah input","2026-11-18",10000],
+  ]);
+  const movedSources = await allSources();
+  assert.equal(movedSources.get(kasir.id),beforeSources.get(kasir.id)+16000);
+  assert.equal(movedSources.get(bank.id),-16000);
+  assert.deepEqual(await ledgerOf("raw_purchase_id",mixedRaw.id),[
+    [kasir.id,"2026-11-18",0,6000,"purchase",`Belanja #${mixedRaw.id} - Toko Betul`],
+    [kasir.id,"2026-11-18",6000,0,"purchase_edit",`Pindah sumber belanja #${mixedRaw.id} ke Rekening Koreksi`],
+    [bank.id,"2026-11-18",0,6000,"purchase",`Belanja #${mixedRaw.id} - Toko Betul`],
+  ]);
+  assert.deepEqual(await stockOf(first.id),beforeStock,"Ubah Nota moves no stock");
+  // A later line edit is settled with the new sumber.
+  await shopping.updateItem(corrected.parts[0].items[0].id,{quantity:100,unit:"gr",unitPrice:70},1);
+  assert.equal((await allSources()).get(bank.id),-17000);
+  // Sending nothing, a bad date, an unknown nota or a draft is refused.
+  await assert.rejects(belanja.correctNota("raw",mixedRaw.id,{},1),error=>error.status===400);
+  await assert.rejects(belanja.correctNota("raw",mixedRaw.id,{date:"2026-02-30"},1),error=>error.status===400);
+  await assert.rejects(belanja.correctNota("raw",4294967295,{date:"2026-11-18"},1),error=>error.status===404);
+  await assert.rejects(belanja.correctNota("lain",mixedRaw.id,{date:"2026-11-18"},1),error=>error.status===404);
+  const openDraft = await shopping.save({date:"2026-11-20",suplierName:"Toko Draft",paymentSourceId:kasir.id,status:"draft",requestId:crypto.randomUUID(),items:[{stockItemId:first.id,quantity:1,unit:"gr",unitPrice:60}]},1);
+  await assert.rejects(belanja.correctNota("raw",openDraft.id,{date:"2026-11-18"},1),error=>error.status===400);
+  await assert.rejects(belanja.removeNota("raw",openDraft.id,{},1),error=>error.status===400);
+  await shopping.removeDraft(openDraft.id);
+  // A nota kept as a record (no saldo moved) is corrected without moving any.
+  const recordOnly = await shopping.save({date:"2026-09-01",suplierName:"Toko Catatan",paymentMethod:"Cash",requestId:crypto.randomUUID(),items:[{stockItemId:first.id,quantity:1,unit:"gr",unitPrice:60}]},1);
+  const beforeRecord = await allSources();
+  await belanja.correctNota("raw",recordOnly.id,{date:"2026-09-02",paymentSourceId:kasir.id},1);
+  assert.deepEqual([await ledgerOf("raw_purchase_id",recordOnly.id),await allSources()],[[],beforeRecord]);
+  await belanja.removeNota("raw",recordOnly.id,{},1);
+  assert.deepEqual(await allSources(),beforeRecord);
+  // Hapus Nota: from a kind's own tab only that nota goes, from Semua the whole
+  // struk. Its barang leave the stock, its money returns on its own day, and
+  // its photos go; the log keeps what it was.
+  const photoDirBelanja = createBelanjaHistory([createShoppingModel(testPool,{receiptDir}).notaEngine, createSupplyShoppingService(testPool,{receiptDir}).notaEngine]);
+  const stockBefore = await stockOf(first.id), sourcesBefore = await allSources();
+  const wrongKey = crypto.randomBytes(16).toString("hex");
+  const wrong = {date:"2026-11-21",suplierName:"Toko Salah",paymentSourceId:kasir.id,belanjaKey:wrongKey};
+  const wrongSupply = await supply.save({...wrong,requestId:crypto.randomUUID(),items:[{itemName:"Ember Salah",category:"Perlengkapan",quantity:3,unit:"pcs",unitPrice:4000}]},1);
+  const wrongRaw = await shopping.save({...wrong,requestId:crypto.randomUUID(),shippingCost:500,items:[{stockItemId:first.id,quantity:50,unit:"gr",unitPrice:80}]},1);
+  const [wrongPhoto] = await receipts.add(wrongRaw.id,[{buffer:jpeg,originalname:"salah.jpg"}],1);
+  const wrongPhotoPath = (await receipts.find(wrongPhoto.id)).filePath;
+  assert.equal((await allSources()).get(kasir.id),sourcesBefore.get(kasir.id)-12000-4500);
+  assert.deepEqual(await photoDirBelanja.removeNota("supply",wrongSupply.id,{},1),{notas:[{kind:"supply",id:wrongSupply.id,total:12000}]});
+  assert.equal((await belanja.listPosted({search:"Toko Salah"})).struks[0].parts.length,1,"the other nota of the struk stays");
+  assert.deepEqual(await photoDirBelanja.removeNota("raw",wrongRaw.id,{wholeStruk:true},1),{notas:[{kind:"raw",id:wrongRaw.id,total:4500}]});
+  assert.equal((await belanja.listPosted({search:"Toko Salah"})).total,0);
+  assert.deepEqual(await stockOf(first.id),stockBefore);
+  assert.deepEqual(await allSources(),sourcesBefore);
+  await assert.rejects(fs.access(wrongPhotoPath));
+  const [[ember]] = await testPool.query("SELECT stock, stock_value FROM stock_supply_items WHERE name='Ember Salah'");
+  assert.deepEqual([Number(ember.stock),Number(ember.stock_value)],[0,0]);
+  const [refunds] = await testPool.query("SELECT mutation_date AS day, amount_in, reference_type AS type FROM history_payment_source_mutations WHERE note LIKE 'Hapus Belanja%Toko Salah' ORDER BY id");
+  assert.deepEqual(refunds.map(row=>[row.day,Number(row.amount_in),row.type]),[["2026-11-21",12000,"supply_purchase_delete"],["2026-11-21",4500,"purchase_delete"]]);
+  const [[deleteLog]] = await testPool.query("SELECT action, old_data FROM history_stock_raw_purchase_item_logs WHERE stock_item_id=? ORDER BY id DESC LIMIT 1",[first.id]);
+  const deletedLine = typeof deleteLog.old_data==="string" ? JSON.parse(deleteLog.old_data) : deleteLog.old_data;
+  assert.deepEqual([deleteLog.action,deletedLine.nota.supplierName,deletedLine.nota.date,deletedLine.quantity],["delete","Toko Salah","2026-11-21",50]);
+  await assert.rejects(belanja.removeNota("raw",wrongRaw.id,{},1),error=>error.status===404);
+  // An expensive nota taken out after most of the stock was used at a cheaper
+  // average leaves no negative COGS: what is left keeps its average.
+  const [teh] = await testPool.query("INSERT INTO stock_raw_items (name,category,unit,stock,unit_cost,stock_value) VALUES ('Teh Uji','Umum','gr',10,100,1000)");
+  const mahal = await shopping.save({date:"2026-11-21",suplierName:"Toko Mahal",paymentSourceId:kasir.id,requestId:crypto.randomUUID(),items:[{stockItemId:teh.insertId,quantity:4,unit:"gr",unitPrice:2000}]},1);
+  assert.deepEqual(await stockOf(teh.insertId),[14,9000,643]);
+  await testPool.query("UPDATE stock_raw_items SET stock=8, stock_value=5144 WHERE id=?",[teh.insertId]);
+  await belanja.removeNota("raw",mahal.id,{},1);
+  assert.deepEqual(await stockOf(teh.insertId),[4,2572,643]);
   // Belanja saved in two parts before belanjaKey are paired once, when the
   // column arrives: form nota (32-hex requestId) of one day, toko, sumber and
   // user, made within two minutes.

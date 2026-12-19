@@ -12,17 +12,15 @@ const {
 } = require("./paymentSource.controller");
 
 const router = express.Router();
-// Balances are finance data: only admins manage sources and see saldo. Kasir
-// read the active sources (without saldo) to fill in a draft nota.
+// Balances are finance data: Metrik, Pengeluaran and Pengaturan, admins only.
 const adminOnly = requireRole("admin", "Hanya admin yang bisa mengelola sumber pembayaran.");
-const staffOnly = requireRole(["admin", "cashier"], "Hanya admin atau kasir yang bisa melihat sumber pembayaran.");
 
-router.use(authenticate);
-router.get("/", staffOnly, getPaymentSources);
-router.get("/spending", adminOnly, getPaymentSourceSpending);
-router.post("/", adminOnly, addPaymentSource);
-router.put("/:id", adminOnly, requireNumericId(), updatePaymentSource);
-router.get("/:id/mutations", adminOnly, requireNumericId(), getPaymentSourceMutations);
-router.post("/:id/mutations", adminOnly, requireNumericId(), addPaymentSourceMutation);
+router.use(authenticate, adminOnly);
+router.get("/", getPaymentSources);
+router.get("/spending", getPaymentSourceSpending);
+router.post("/", addPaymentSource);
+router.put("/:id", requireNumericId(), updatePaymentSource);
+router.get("/:id/mutations", requireNumericId(), getPaymentSourceMutations);
+router.post("/:id/mutations", requireNumericId(), addPaymentSourceMutation);
 
 module.exports = router;

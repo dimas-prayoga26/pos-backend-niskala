@@ -72,6 +72,20 @@ const normalizeNota = (body, normalizeItem, { requireRequestId = true } = {}) =>
     ...(status === "draft" && { status }),
   };
 };
+// Ubah of a posted nota: only its tanggal, toko, sumber pembayaran and
+// catatan, each kept when it is not sent.
+const normalizeNotaPatch = body => {
+  const sent = key => body != null && key in body;
+  const patch = {
+    ...(sent("date") && { date: dateKey(body.date) }),
+    ...((sent("suplierId") || sent("suplierName")) &&
+      reference(body.suplierId, body.suplierName, "suplierId", "suplierName", "Toko/sumber")),
+    ...(sent("paymentSourceId") && { paymentSourceId: number(body.paymentSourceId, 1, 4294967295, 0, "Sumber pembayaran") }),
+    ...(sent("note") && { note: body.note ? clean(body.note, 500, "Catatan") : "" }),
+  };
+  if (!Object.keys(patch).length) throw createError(400, "Tidak ada yang diubah.");
+  return patch;
+};
 // Isi per kemasan (optional): the line is quantity packages (unit: dus,
 // pack, ...) of packSize packUnit each (isi 24 botol); packUnit defaults to
 // the item's stock unit.
@@ -153,6 +167,7 @@ module.exports = {
   convertQuantity,
   merkOf,
   normalizeItemPatch,
+  normalizeNotaPatch,
   normalizePurchase,
   normalizeSupplyPurchase,
   number,

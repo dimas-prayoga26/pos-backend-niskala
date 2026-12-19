@@ -8,6 +8,8 @@
 //   keluar, in the same transaction.
 // - Changing or deleting a line of a posted nota spreads the footer again
 //   and moves stock and saldo by the differences.
+// - Changing the header of a posted nota (tanggal, toko, sumber, catatan) moves
+//   no stock; deleting it takes its stock back out and returns its saldo.
 const createError = require("http-errors");
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
@@ -16,7 +18,9 @@ const { PURCHASE_RECEIPT_DIR } = require("../../config/paths");
 const { roundCost, roundCurrency } = require("../../shared/utils/money");
 const { convertBetweenUnits, measuredBaseUnit } = require("../../shared/utils/units");
 const { clean, dateKey, number, todayKey } = require("../../shared/utils/validate");
-const { findPurchaseSourceId, postMutation } = require("../paymentSources/paymentSource.ledger");
+const {
+  correctPurchaseMutations, findPurchaseSourceId, postMutation, refundPurchase,
+} = require("../paymentSources/paymentSource.ledger");
 const { receiveIntoStock } = require("./shopping.costing");
 const { NO_ADJUSTMENTS, adjustmentsFromHeader, computeNotaTotals } = require("./shopping.totals");
 const {
@@ -414,6 +418,14 @@ const createNotaEngine = (db, cfg) => {
     });
   };
 
+  // The photo files of deleted nota; one left behind by a failed unlink is harmless.
+  const discardPhotos = files => {
+    const dir = cfg.receiptDir || PURCHASE_RECEIPT_DIR;
+    return Promise.all(files.map(name => fs.unlink(path.join(dir, name)).catch(() => {})));
+  };
+  const photosOf = async (connection, purchaseId) =>
+    (await connection.query(`SELECT file_name FROM ${cfg.attachments} WHERE purchase_id = ?`, [purchaseId]))[0].map(row => row.file_name);
+
   // Only drafts are deleted; their photos go with them.
   const removeDraft = async purchaseId => {
     purchaseId = number(purchaseId, 1, 4294967295, 0, "ID nota");
@@ -423,13 +435,168 @@ const createNotaEngine = (db, cfg) => {
       if (current.status === "posted") {
         throw createError(409, "Nota yang sudah diposting tidak bisa dihapus. Hapus itemnya dari riwayat.");
       }
-      const [attachments] = await connection.query(`SELECT file_name FROM ${cfg.attachments} WHERE purchase_id = ?`, [purchaseId]);
+      const photos = await photosOf(connection, purchaseId);
       await connection.query(`DELETE FROM ${cfg.purchases} WHERE id = ?`, [purchaseId]);
-      return attachments.map(row => row.file_name);
+      return photos;
     });
-    const dir = cfg.receiptDir || PURCHASE_RECEIPT_DIR;
-    await Promise.all(files.map(name => fs.unlink(path.join(dir, name)).catch(() => {})));
+    await discardPhotos(files);
     return { id: purchaseId };
+  };
+
+  // Moves the stock of each barang (id -> { qty, value }) and its average cost
+  // to what is left. Returns their new { stockValue, averageCost } by id.
+  const moveStock = async (connection, deltas) => {
+    const states = new Map();
+    for (const stockId of [...deltas.keys()].sort((a, b) => a - b)) {
+      const { qty, value } = deltas.get(stockId);
+      const [[stock]] = await connection.query(`SELECT * FROM ${cfg.stockTable} WHERE id = ? FOR UPDATE`, [stockId]);
+      if (!stock) throw createError(404, cfg.stockMissingMessage);
+      const nextStock = Math.round((Number(stock.stock || 0) + qty) * 100) / 100;
+      const movedValue = roundCurrency(Number(stock.stock_value || 0) + value);
+      // Taking out an expensive nota that was partly used at a cheaper average
+      // could leave stock worth less than nothing: it keeps its average then.
+      const keepsAverage = nextStock > 0 && movedValue < 0;
+      const nextValue = keepsAverage ? roundCurrency(nextStock * Number(stock.unit_cost || 0)) : movedValue;
+      const nextAverageCost = keepsAverage
+        ? Number(stock.unit_cost || 0)
+        : nextStock > 0 ? roundCost(nextValue / nextStock) : 0;
+      await connection.query(
+        `UPDATE ${cfg.stockTable} SET stock = ?, stock_value = ?, unit_cost = ? WHERE id = ?`,
+        [nextStock, nextValue, nextAverageCost, stockId]
+      );
+      states.set(stockId, { stockValue: nextValue, averageCost: nextAverageCost });
+    }
+    return states;
+  };
+
+  const lockPosted = async (connection, purchaseId) => {
+    const [[header]] = await connection.query(`SELECT * FROM ${cfg.purchases} WHERE id = ? FOR UPDATE`, [purchaseId]);
+    if (!header) throw createError(404, "Nota tidak ditemukan.");
+    if (header.status !== "posted") throw createError(400, "Nota ini masih draft. Ubah lewat Draft Nota.");
+    return header;
+  };
+  // What the History shows of a nota: its header in the log of a change, and
+  // next to each line of a deleted one (the nota is gone then).
+  const headerSnapshot = header => ({
+    date: header.purchase_date,
+    supplierName: header.suplier_name,
+    paymentMethod: header.payment_method,
+    note: header.note || "",
+  });
+
+  // Corrects the header of a posted nota (patch: normalizeNotaPatch), in the
+  // caller's transaction. The saldo history follows its tanggal; another
+  // sumber gets the money back from the old one. A nota that never moved a
+  // saldo (kept as a record) still moves none.
+  const correctPosted = async (connection, purchaseId, patch, user) => {
+    const header = await lockPosted(connection, purchaseId);
+    const changesSource = patch.paymentSourceId && patch.paymentSourceId !== header.payment_source_id;
+    const changesSupplier = Boolean(patch.suplierId || patch.suplierName);
+    const { supplier, source } = await resolveHeader(connection, {
+      ...(changesSupplier ? patch : { suplierId: header.suplier_id }),
+      paymentSourceId: changesSource ? patch.paymentSourceId : null,
+    });
+    const next = {
+      ...header,
+      purchase_date: patch.date || header.purchase_date,
+      ...(changesSupplier && { suplier_id: supplier.id, suplier_name: supplier.name }),
+      ...(source && { payment_source_id: source.id, payment_method: source.name }),
+      note: patch.note ?? header.note,
+    };
+    await connection.query(
+      `UPDATE ${cfg.purchases}
+       SET purchase_date = ?, suplier_id = ?, suplier_name = ?, payment_source_id = ?, payment_method = ?, note = ?
+       WHERE id = ?`,
+      [next.purchase_date, next.suplier_id, next.suplier_name, next.payment_source_id, next.payment_method, next.note, header.id]
+    );
+
+    const purchaseType = cfg.referenceTypes.purchase;
+    if (await findPurchaseSourceId(connection, header.id, purchaseType)) {
+      const ledgerNote = cfg.ledgerNote(header.id, next.suplier_name);
+      await correctPurchaseMutations(connection, {
+        purchaseId: header.id,
+        purchaseType,
+        fromDate: header.purchase_date,
+        toDate: next.purchase_date,
+        note: ledgerNote,
+      });
+      if (source) {
+        const userId = actor(user).userId;
+        const taken = await refundPurchase(connection, {
+          purchaseId: header.id,
+          purchaseType,
+          referenceType: cfg.referenceTypes.edit,
+          date: next.purchase_date,
+          note: `Pindah sumber ${cfg.label} #${header.id} ke ${source.name}`,
+          userId,
+        });
+        await postMutation(connection, {
+          sourceId: source.id,
+          amount: -taken,
+          date: next.purchase_date,
+          referenceType: purchaseType,
+          referenceId: header.id,
+          note: ledgerNote,
+          userId,
+        });
+      }
+    }
+    const before = headerSnapshot(header);
+    const after = headerSnapshot(next);
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      await writeLineLog(connection, cfg, {
+        line: { id: null, purchase_id: header.id, [cfg.itemFk]: null, item_name: `Nota #${header.id}` },
+        action: "edit",
+        oldData: { nota: before },
+        newData: { nota: after },
+        user,
+      });
+    }
+    return { kind: cfg.kind, id: header.id, ...after };
+  };
+
+  // Deletes a posted nota with its lines and bukti, in the caller's
+  // transaction: its barang leave the stock, its money goes back to the sumber
+  // on the nota's own day, and the log keeps each line. The caller unlinks the
+  // photos (discardPhotos) once the transaction is committed.
+  const removePosted = async (connection, purchaseId, user) => {
+    const header = await lockPosted(connection, purchaseId);
+    const [lines] = await connection.query(
+      `SELECT * FROM ${cfg.items} WHERE purchase_id = ? ORDER BY id FOR UPDATE`,
+      [header.id]
+    );
+    const deltas = new Map();
+    lines.forEach(line => {
+      const stockId = line[cfg.itemFk];
+      if (!stockId || isSpendingOnly(line)) return;
+      const delta = deltas.get(stockId) || { qty: 0, value: 0 };
+      deltas.set(stockId, {
+        qty: delta.qty - Number(line.stock_quantity),
+        value: delta.value - Number(line.cost_total || 0),
+      });
+    });
+    await moveStock(connection, deltas);
+    for (const line of lines) {
+      await writeLineLog(connection, cfg, {
+        line,
+        action: "delete",
+        oldData: { ...cfg.snapshotLine(line), nota: headerSnapshot(header) },
+        newData: null,
+        user,
+      });
+    }
+    await refundPurchase(connection, {
+      purchaseId: header.id,
+      purchaseType: cfg.referenceTypes.purchase,
+      referenceType: cfg.referenceTypes.delete,
+      date: header.purchase_date,
+      note: `Hapus ${cfg.ledgerNote(header.id, header.suplier_name)}`,
+      userId: actor(user).userId,
+    });
+    const photos = await photosOf(connection, header.id);
+    await connection.query(`DELETE FROM ${cfg.purchases} WHERE id = ?`, [header.id]);
+    await cfg.afterStock(connection, [...deltas.keys()]);
+    return { nota: { kind: cfg.kind, id: header.id, total: Number(header.total) }, photos };
   };
 
   // A bahan counted in pcs (or botol, pack, ... from the rekap import) whose
@@ -515,20 +682,7 @@ const createNotaEngine = (db, cfg) => {
         const delta = deltas.get(stockId) || { qty: 0, value: 0 };
         deltas.set(stockId, { qty: delta.qty + qty, value: delta.value + value });
       });
-      const states = new Map();
-      for (const stockId of [...deltas.keys()].sort((a, b) => a - b)) {
-        const { qty, value } = deltas.get(stockId);
-        const [[stock]] = await connection.query(`SELECT * FROM ${cfg.stockTable} WHERE id = ? FOR UPDATE`, [stockId]);
-        if (!stock) throw createError(404, cfg.stockMissingMessage);
-        const nextStock = Math.round((Number(stock.stock || 0) + qty) * 100) / 100;
-        const nextValue = roundCurrency(Number(stock.stock_value || 0) + value);
-        const nextAverageCost = nextStock > 0 ? roundCost(nextValue / nextStock) : 0;
-        await connection.query(
-          `UPDATE ${cfg.stockTable} SET stock = ?, stock_value = ?, unit_cost = ? WHERE id = ?`,
-          [nextStock, nextValue, nextAverageCost, stockId]
-        );
-        states.set(stockId, { stockValue: nextValue, averageCost: nextAverageCost });
-      }
+      const states = await moveStock(connection, deltas);
 
       for (const [index, line] of nextLines.entries()) {
         if (line === edited) {
@@ -756,7 +910,11 @@ const createNotaEngine = (db, cfg) => {
     removeDraft,
     listDrafts,
     listPosted,
-    // For the Semua history (shopping.belanja): one belanja across both kinds.
+    // For shopping.belanja: one belanja across both kinds.
+    withTransaction,
+    correctPosted,
+    removePosted,
+    discardPhotos,
     db,
     kind: cfg.kind,
     purchasesTable: cfg.purchases,

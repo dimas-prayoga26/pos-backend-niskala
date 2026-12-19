@@ -19075,7 +19075,7 @@
    },
    "body": {
     "status": 403,
-    "message": "Hanya admin yang bisa mengelola belanja dan suplier.",
+    "message": "Hanya admin yang bisa membuka Pengeluaran.",
     "errorStack": ""
    },
    "events": []
@@ -19197,7 +19197,7 @@
    },
    "body": {
     "status": 403,
-    "message": "Hanya admin yang bisa memposting belanja. Simpan sebagai draft.",
+    "message": "Hanya admin yang bisa membuka Pengeluaran.",
     "errorStack": ""
    },
    "events": []

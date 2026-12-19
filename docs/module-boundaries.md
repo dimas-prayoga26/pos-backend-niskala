@@ -95,16 +95,16 @@ Tidak ada dependensi sirkular. Modul lain hanya bergantung pada `shared/` dan `i
   - satu pembelian = satu transaksi;
   - `request_id` mencegah stok tergandakan saat request diulang;
   - average cost dihitung ulang setiap pembelian;
-  - semua endpoint tulis khusus admin;
+  - semua endpoint khusus admin, kecuali `GET /merks`;
   - belanja dengan `paymentSourceId` mencatat saldo keluar lewat `paymentSource.ledger` di transaksi yang sama;
   - bukti nota (`shopping.attachments`, `shopping.upload`): tipe file dicek dari isinya, file privat di `storage/`.
 
-- **Mesin nota** (`shopping.nota`, `shopping.totals`): simpan/draft/posting, ubah/hapus baris dengan pembagian ulang ongkir-diskon-PPN, daftar draft, dan daftar nota terposting (riwayat Per Nota), dipakai bersama oleh belanja bahan baku (`shopping.service`) dan perlengkapan (`shopping.supply`). Posting hanya untuk admin; draft boleh kasir.
+- **Mesin nota** (`shopping.nota`, `shopping.totals`): simpan/draft/posting, ubah/hapus baris dengan pembagian ulang ongkir-diskon-PPN, daftar draft, dan daftar nota terposting (riwayat Per Nota), dipakai bersama oleh belanja bahan baku (`shopping.service`) dan perlengkapan (`shopping.supply`). Ubah header dan hapus nota terposting (`correctPosted`, `removePosted`) dipanggil lewat `shopping.belanja`, yang memperlakukan dua nota satu struk sebagai satu.
 - **Belanja lainnya** (`shopping.supply`, dulu "perlengkapan"; tanpa satuan, kategori Peralatan/Perlengkapan/Promosi/Lain-lain, riwayat per kategori): nota yang sama dari form yang sama, barangnya `stock_supply_items`; tidak pernah menyentuh resep atau HPP. Riwayatnya berbentuk sama dengan riwayat bahan baku agar dashboard memakai tabel yang sama.
 
 ### paymentSources
-- **Isi:** `paymentSource.ledger` (satu-satunya penulis saldo: `postMutation` di koneksi transaksi pemanggil, `findPurchaseSourceId`), `paymentSource.service` (factory `createPaymentSourceService(db)`: daftar, simpan, catat saldo manual, riwayat mutasi), controller, dan route (semua khusus admin).
-- **Aturan:** sumber hanya dinonaktifkan, tidak dihapus. Saldo boleh minus. Mutasi tidak pernah diubah; koreksi dicatat sebagai mutasi baru. Lihat `SHOPPING.md`.
+- **Isi:** `paymentSource.ledger` (satu-satunya penulis saldo: `postMutation`, `refundPurchase`, dan `correctPurchaseMutations` di koneksi transaksi pemanggil, `findPurchaseSourceId`), `paymentSource.service` (factory `createPaymentSourceService(db)`: daftar, simpan, catat saldo manual, riwayat mutasi), controller, dan route (semua khusus admin).
+- **Aturan:** sumber hanya dinonaktifkan, tidak dihapus. Saldo boleh minus. Nominal mutasi tidak pernah diubah; koreksi dicatat sebagai mutasi baru. Hanya tanggal dan keterangan mutasi sebuah nota yang mengikuti notanya. Lihat `SHOPPING.md`.
 
 ### platforms
 - **Aturan:** platform tidak pernah dihapus, hanya dinonaktifkan, karena order lama tetap merujuknya. Fee yang tersimpan berfungsi sebagai nilai default; fee yang dikirim order mengalahkannya (snapshot di `order_platforms`).
