@@ -247,7 +247,7 @@ module.exports = async function scenario(api) {
   });
 
   // --- shopping -----------------------------------------------------------
-  await call("suppliers empty", "GET", "/api/shopping/suppliers", { as: "cashier" });
+  await call("suppliers empty", "GET", "/api/shopping/suppliers", { as: "admin" });
   await call("supplier add as cashier", "POST", "/api/shopping/suppliers", { as: "cashier", body: { name: "X" } });
   const supplier = await call("supplier add", "POST", "/api/shopping/suppliers", {
     as: "admin",
@@ -304,7 +304,7 @@ module.exports = async function scenario(api) {
       items: [{ itemName: "gula uji", quantity: 500, unit: "gr", unitPrice: 20 }],
     },
   });
-  const purchases = await call("purchases list", "GET", "/api/shopping/purchases", { as: "cashier" });
+  const purchases = await call("purchases list", "GET", "/api/shopping/purchases", { as: "admin" });
   await call("purchases search", "GET", "/api/shopping/purchases?search=Biji&page=1", { as: "admin" });
   await call("purchases page 2", "GET", "/api/shopping/purchases?page=2", { as: "admin" });
   const firstPurchase = (purchases.body?.data?.purchases || []).find((p) => p.items?.length === 3);

@@ -72,17 +72,68 @@ const postMutation = async (
   return { id: result.insertId, sourceId: source.id, sourceName: source.name, balance };
 };
 
-// The source a purchase was paid from, or null for purchases saved before
-// payment sources existed (those never moved a balance). referenceType tells
-// belanja bahan baku (purchase) from belanja perlengkapan (supply_purchase).
+// The source a purchase is paid from (the last one, once its sumber was
+// corrected), or null for purchases saved before payment sources existed
+// (those never moved a balance). referenceType tells belanja bahan baku
+// (purchase) from belanja perlengkapan (supply_purchase).
 const findPurchaseSourceId = async (connection, purchaseId, referenceType = REFERENCE_TYPES.purchase) => {
   const [[row]] = await connection.query(
     `SELECT payment_source_id FROM history_payment_source_mutations
      WHERE reference_type = ? AND ${LINK_COLUMNS[referenceType]} = ?
-     ORDER BY id LIMIT 1`,
+     ORDER BY id DESC LIMIT 1`,
     [referenceType, purchaseId]
   );
   return row?.payment_source_id || null;
 };
 
-module.exports = { LINK_COLUMNS, REFERENCE_TYPES, findPurchaseSourceId, postMutation };
+// A nota whose tanggal or toko was corrected: the rows dated with it move to
+// its new day (an edit made on a later day keeps its own), and the row that
+// paid it gets the new note. No amount changes. purchaseType: see
+// findPurchaseSourceId.
+const correctPurchaseMutations = async (connection, { purchaseId, purchaseType, fromDate, toDate, note }) => {
+  const link = LINK_COLUMNS[purchaseType];
+  await connection.query(
+    `UPDATE history_payment_source_mutations SET mutation_date = ? WHERE ${link} = ? AND mutation_date = ?`,
+    [toDate, purchaseId, fromDate]
+  );
+  await connection.query(
+    `UPDATE history_payment_source_mutations SET note = ? WHERE ${link} = ? AND reference_type = ?`,
+    [String(note).slice(0, 255), purchaseId, purchaseType]
+  );
+};
+
+// Gives every source back what a nota took from it, its line edits included,
+// as new rows (referenceType) next to the old ones. Returns the sum given back.
+const refundPurchase = async (connection, { purchaseId, purchaseType, referenceType, date, note, userId }) => {
+  const [rows] = await connection.query(
+    `SELECT payment_source_id, SUM(amount_out) - SUM(amount_in) AS taken
+     FROM history_payment_source_mutations WHERE ${LINK_COLUMNS[purchaseType]} = ?
+     GROUP BY payment_source_id ORDER BY payment_source_id`,
+    [purchaseId]
+  );
+  let refunded = 0;
+  for (const row of rows) {
+    const amount = roundCurrency(row.taken);
+    if (!amount) continue;
+    await postMutation(connection, {
+      sourceId: row.payment_source_id,
+      amount,
+      date,
+      referenceType,
+      referenceId: purchaseId,
+      note,
+      userId,
+    });
+    refunded += amount;
+  }
+  return roundCurrency(refunded);
+};
+
+module.exports = {
+  LINK_COLUMNS,
+  REFERENCE_TYPES,
+  correctPurchaseMutations,
+  findPurchaseSourceId,
+  postMutation,
+  refundPurchase,
+};

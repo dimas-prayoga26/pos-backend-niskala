@@ -8,6 +8,7 @@ const {
   createPurchase,
   createSupplier,
   createSupplyPurchase,
+  deleteBelanjaNota,
   deletePurchaseAttachment,
   deletePurchaseDraft,
   deletePurchaseItem,
@@ -28,6 +29,7 @@ const {
   getShoppingActivityLogs,
   getShoppingSummary,
   getSuppliers,
+  updateBelanjaNota,
   updatePurchaseDraft,
   updatePurchaseItem,
   updateSupplier,
@@ -37,50 +39,55 @@ const {
 const { receivePurchaseReceipts } = require("./shopping.upload");
 
 const router = express.Router();
-const adminOnly = requireRole("admin", "Hanya admin yang bisa mengelola belanja dan suplier.");
-// Staff (admin or kasir) may save and change drafts; the controllers let only
-// admins post a nota or change the photos of a posted one.
-const staffOnly = requireRole(["admin", "cashier"], "Hanya admin atau kasir yang bisa mencatat belanja.");
+const adminOnly = requireRole("admin", "Hanya admin yang bisa membuka Pengeluaran.");
 
 router.use(authenticate);
-router.get("/suppliers", getSuppliers);
+// The Merk column of Stok Bahan, which kasir open too.
 router.get("/merks", getMerks);
+
+// Everything else is the Pengeluaran page: admins only.
+router.use(adminOnly);
+router.get("/suppliers", getSuppliers);
 // Summary cards of the Belanja page (?from=&to=).
 router.get("/summary", getShoppingSummary);
-// History (admins): the activity log of every purchase line.
-router.get("/activity-logs", adminOnly, getShoppingActivityLogs);
-router.post("/suppliers", adminOnly, createSupplier);
-router.put("/suppliers/:id", adminOnly, updateSupplier);
-router.delete("/suppliers/:id", adminOnly, requireNumericId(), deleteSupplier);
+// History: the activity log of every purchase line.
+router.get("/activity-logs", getShoppingActivityLogs);
+router.post("/suppliers", createSupplier);
+router.put("/suppliers/:id", updateSupplier);
+router.delete("/suppliers/:id", requireNumericId(), deleteSupplier);
+
+// Semua: posted nota of both kinds, one struk per belanja. Ubah and Hapus take
+// a posted nota of either kind (raw or supply).
+router.get("/belanja-notas", getBelanjaNotas);
+router.patch("/belanja-notas/:kind/:id", requireNumericId(), updateBelanjaNota);
+router.delete("/belanja-notas/:kind/:id", requireNumericId(), deleteBelanjaNota);
 
 // Belanja bahan baku (stock_raw_items).
-// Semua: posted nota of both kinds, one struk per belanja.
-router.get("/belanja-notas", getBelanjaNotas);
 router.get("/purchases", getPurchases);
 router.get("/purchases/notas", getPurchaseNotas);
-router.get("/purchases/drafts", staffOnly, getPurchaseDrafts);
-router.post("/purchases", staffOnly, createPurchase);
-router.put("/purchases/:id", staffOnly, requireNumericId(), updatePurchaseDraft);
-router.delete("/purchases/:id", staffOnly, requireNumericId(), deletePurchaseDraft);
+router.get("/purchases/drafts", getPurchaseDrafts);
+router.post("/purchases", createPurchase);
+router.put("/purchases/:id", requireNumericId(), updatePurchaseDraft);
+router.delete("/purchases/:id", requireNumericId(), deletePurchaseDraft);
 // The role check runs before multer so rejected uploads are never read.
-router.post("/purchases/:id/attachments", staffOnly, requireNumericId(), receivePurchaseReceipts, addPurchaseAttachments);
+router.post("/purchases/:id/attachments", requireNumericId(), receivePurchaseReceipts, addPurchaseAttachments);
 router.get("/purchase-attachments/:id", requireNumericId(), getPurchaseAttachment);
-router.delete("/purchase-attachments/:id", staffOnly, requireNumericId(), deletePurchaseAttachment);
-router.put("/purchase-items/:id", adminOnly, updatePurchaseItem);
-router.delete("/purchase-items/:id", adminOnly, deletePurchaseItem);
+router.delete("/purchase-attachments/:id", requireNumericId(), deletePurchaseAttachment);
+router.put("/purchase-items/:id", updatePurchaseItem);
+router.delete("/purchase-items/:id", deletePurchaseItem);
 
 // Belanja lainnya (stock_supply_items): peralatan, perlengkapan, promosi, lain-lain.
 // GET takes ?category= for the Belanja tabs.
 router.get("/supply-purchases", getSupplyPurchases);
 router.get("/supply-purchases/notas", getSupplyPurchaseNotas);
-router.get("/supply-purchases/drafts", staffOnly, getSupplyPurchaseDrafts);
-router.post("/supply-purchases", staffOnly, createSupplyPurchase);
-router.put("/supply-purchases/:id", staffOnly, requireNumericId(), updateSupplyPurchaseDraft);
-router.delete("/supply-purchases/:id", staffOnly, requireNumericId(), deleteSupplyPurchaseDraft);
-router.post("/supply-purchases/:id/attachments", staffOnly, requireNumericId(), receivePurchaseReceipts, addSupplyPurchaseAttachments);
+router.get("/supply-purchases/drafts", getSupplyPurchaseDrafts);
+router.post("/supply-purchases", createSupplyPurchase);
+router.put("/supply-purchases/:id", requireNumericId(), updateSupplyPurchaseDraft);
+router.delete("/supply-purchases/:id", requireNumericId(), deleteSupplyPurchaseDraft);
+router.post("/supply-purchases/:id/attachments", requireNumericId(), receivePurchaseReceipts, addSupplyPurchaseAttachments);
 router.get("/supply-purchase-attachments/:id", requireNumericId(), getSupplyPurchaseAttachment);
-router.delete("/supply-purchase-attachments/:id", staffOnly, requireNumericId(), deleteSupplyPurchaseAttachment);
-router.put("/supply-purchase-items/:id", adminOnly, requireNumericId(), updateSupplyPurchaseItem);
-router.delete("/supply-purchase-items/:id", adminOnly, requireNumericId(), deleteSupplyPurchaseItem);
+router.delete("/supply-purchase-attachments/:id", requireNumericId(), deleteSupplyPurchaseAttachment);
+router.put("/supply-purchase-items/:id", requireNumericId(), updateSupplyPurchaseItem);
+router.delete("/supply-purchase-items/:id", requireNumericId(), deleteSupplyPurchaseItem);
 
 module.exports = router;

@@ -1,6 +1,6 @@
 # Belanja
 
-UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posting: admin). Menu **Stok** hanya berisi isi gudang: Bahan Baku dan Bahan Olahan. Barang Lainnya terlihat di menu Belanja. Badge angka di menu Belanja = jumlah draft nota yang menunggu posting.
+UI: Dashboard → **Pengeluaran** → Tambah Belanja. Pengeluaran hanya untuk **admin**: menunya tidak tampil untuk kasir, dan `/api/shopping/*` (kecuali `GET /merks`, dipakai Stok Bahan) serta `/api/payment-source/*` menolak kasir dengan 403. Menu **Stok** hanya berisi isi gudang: Bahan Baku dan Bahan Olahan. Barang Lainnya terlihat di menu Belanja. Badge angka di menu Belanja = jumlah draft nota yang menunggu posting.
 
 - Satu belanja (nota) memiliki tanggal, satu toko/sumber, sumber pembayaran, catatan, foto bukti nota, dan banyak barang.
 - Urutan per barang: **Kategori** (Bahan Baku, Peralatan, Perlengkapan, Promosi, Operasional), nama, merk (hanya Bahan Baku), gramasi/qty, satuan (hanya Bahan Baku), harga total, jumlah. Kategori menentukan daftar nama barangnya; baris baru mengikuti kategori baris sebelumnya.
@@ -36,11 +36,10 @@ UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posti
 
 ## Draft dan Posting
 
-- **Simpan Draft** (admin atau kasir): nota tersimpan dengan `status = draft`. Stok, COGS, dan saldo belum berubah; barang baru belum dibuat; riwayat belanja belum menampilkannya. Bukti nota boleh ditambah ke draft.
-- **Simpan & Posting** (admin saja): stok naik, barang baru dibuat, saldo keluar dicatat, `status = posted`, `posted_at`/`posted_by` diisi. Kasir yang mencoba posting mendapat 403.
-- Menu Belanja menampilkan **Draft Nota Menunggu Posting**: admin membuka dengan *Periksa & Posting*, kasir dengan *Ubah*; keduanya bisa menghapus draft (beserta fotonya). Nota yang sudah diposting tidak bisa dihapus atau diubah lewat draft.
+- **Simpan Draft**: nota tersimpan dengan `status = draft`. Stok, COGS, dan saldo belum berubah; barang baru belum dibuat; riwayat belanja belum menampilkannya. Bukti nota boleh ditambah ke draft.
+- **Simpan & Posting**: stok naik, barang baru dibuat, saldo keluar dicatat, `status = posted`, `posted_at`/`posted_by` diisi.
+- Menu Belanja menampilkan **Draft Nota Menunggu Posting**: dibuka dengan *Periksa & Posting*, atau dihapus (beserta fotonya). Nota yang sudah diposting diubah atau dihapus dari kolom **Aksi** riwayat, bukan lewat draft.
 - API: `POST /purchases` (`status: "draft"` atau tanpa status = posting), `GET /purchases/drafts`, `PUT /purchases/:id` (ubah draft; `status: "posted"` memposting), `DELETE /purchases/:id` (draft saja); sama untuk `/supply-purchases`.
-- Kasir melihat daftar sumber pembayaran tanpa saldo (`balance: null`).
 
 ## Riwayat Belanja: Per Struk dan Per Item
 
@@ -54,6 +53,10 @@ UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posti
 - Kolom Masuk Stok dan COGS tidak ditampilkan di Per Struk; lihat Per Item atau detail barang.
 - Klik struk (di mana saja pada notanya) membuka **Detail Struk**, disusun seperti struknya: toko, tanggal, nomor nota, lalu tiap barang (qty × harga, jumlah), Subtotal, Ongkir/Diskon/PPN, **TOTAL**, sumber pembayaran ("Dibayar dari"), pembuat/pemosting, catatan, dan tombol Bukti. Di bawah tiap barang: **Riwayat** (membuka detail barang itu; menutupnya kembali ke Detail Struk), dan untuk admin **Ubah** / **Hapus** baris.
 - **Per Item**: satu baris per barang dengan belanja terakhirnya (tanggal, nomor nota, toko, qty, harga, jumlah, Masuk Stok, COGS Setelah), dari `GET /api/shopping/purchases` / `GET /api/shopping/supply-purchases` (Lainnya dengan `category`). Baris terakhir: **TOTAL PENGELUARAN** di bawah kolom Jumlah, yaitu biaya semua belanja barang yang cocok dengan tab, periode, dan pencarian (semua halaman, `totalSpending`), beserta jumlah barangnya (`groupTotal`). Biayanya `cost_total` tiap baris (sudah termasuk bagian ongkir/diskon/PPN), jadi tanpa pencarian angkanya sama dengan TOTAL PENGELUARAN Per Struk; di tab kategori Lainnya hanya barang kategori itu yang dihitung (nota campuran tidak dihitung penuh), sama seperti kartu ringkasan.
+- Kolom **Aksi** (Per Struk) mengubah atau menghapus seluruh nota:
+  - **Ubah**: tanggal, toko, sumber pembayaran, dan catatan. Stok dan COGS tidak berubah. Tanggal mutasi saldo nota itu ikut pindah; ganti sumber mengembalikan uang ke sumber lama dan mengeluarkannya dari sumber baru. Dua nota dari satu struk selalu berubah bersama. `PATCH /api/shopping/belanja-notas/:kind/:id` (`kind` = `raw` | `supply`; isi hanya yang berubah: `date`, `suplierId` atau `suplierName`, `paymentSourceId`, `note`).
+  - **Hapus**: nota, baris, dan buktinya dihapus; stok dikurangi, COGS dihitung ulang, dan saldo kembali ke sumbernya pada tanggal nota. Tab Semua menghapus seluruh struk (`?struk=1`), tab kategori hanya nota itu. `DELETE /api/shopping/belanja-notas/:kind/:id`.
+  - Keduanya tercatat di **History**.
 - Klik baris Per Item (atau Riwayat di Detail Struk) membuka detail barang itu: Stok Sekarang, Nilai Asset, COGS Sekarang, riwayat belanjanya (dengan COGS Setelah) dan Log Aktivitas. Admin mengubah atau menghapus baris belanja dari sini (Update/Delete).
 - Endpoint: `GET /api/shopping/purchases/notas` dan `GET /api/shopping/supply-purchases/notas` (`search`, `page`; Lainnya juga `category`). Pencarian cocok dengan nama toko atau salah satu barang di nota. Di tab kategori, nota tampil jika memuat barang dengan kategori itu (kategori barang yang sekarang), jadi nota campuran Peralatan + Promosi muncul di kedua tab dengan semua barangnya. Detail barang memakai `GET /api/shopping/purchases?itemId=` / `GET /api/shopping/supply-purchases?itemId=` (riwayat satu barang).
 
@@ -62,7 +65,7 @@ UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posti
 - **Pengaturan → Sumber Pembayaran** (admin) berisi daftar `meta_data_payment_source` beserta saldonya: Kasir (Tunai), Rekening Penjualan, dan Niskala dibuat sekali saat boot dengan saldo Rp 0. Sumber bisa ditambah, diganti nama, atau dinonaktifkan, tetapi tidak dihapus.
 - Setiap perubahan saldo adalah satu baris `history_payment_source_mutations`: `amount_in` (saldo masuk), `amount_out` (saldo keluar), dan `balance_after` (saldo setelahnya). Hanya `paymentSource.ledger` yang menulisnya, di dalam transaksi pemanggil.
 - **Posting** nota dengan `paymentSourceId` mencatat Grand Total sebagai saldo keluar (`reference_type = purchase`, `reference_id` = id belanja) dalam transaksi yang sama. Id sumber disimpan di `payment_source_id` dan namanya disalin ke `payment_method`.
-- **Ubah / hapus item belanja** mencatat selisihnya ke sumber yang sama (`purchase_edit`: harga naik = saldo keluar, turun = saldo masuk; `purchase_delete`: total item kembali sebagai saldo masuk). Riwayat mutasi tidak pernah diubah atau dihapus.
+- **Ubah / hapus item belanja** mencatat selisihnya ke sumber yang sama (`purchase_edit`: harga naik = saldo keluar, turun = saldo masuk; `purchase_delete`: total item kembali sebagai saldo masuk). Nominal mutasi tidak pernah diubah atau dihapus; **Ubah** nota hanya memindahkan tanggal dan keterangannya.
 - **Catat Saldo** (`POST /api/payment-source/:id/mutations`, `type` in/out) untuk modal awal, setoran, atau uang yang diambil.
 - Saldo boleh minus (uang sudah keluar); form belanja dan Pengaturan menampilkannya merah.
 - Belanja lama (sebelum fitur ini) dan klien lama yang masih mengirim `paymentMethod` teks tidak memotong saldo.
@@ -71,7 +74,7 @@ UI: Dashboard → **Belanja** → Tambah Belanja (draft: admin atau kasir; posti
 
 - Form belanja punya tombol **Ambil Foto** (kamera belakang di HP/tablet) dan **Pilih dari Galeri**, maksimal 5 foto. Foto diperkecil di browser (JPEG, sisi terpanjang 1600 px) lalu diunggah setelah belanja tersimpan (`POST /api/shopping/purchases/:id/attachments`, multipart `files`).
 - Server hanya menerima JPG/PNG/WEBP berdasarkan isi file (bukan nama), maksimal 5 MB per foto dan 10 foto per belanja. File disimpan di `storage/purchase-receipts/` dengan nama acak, dicatat di `history_stock_raw_purchase_attachments`.
-- Folder `storage/` tidak publik dan diabaikan git. Foto dibuka lewat `GET /api/shopping/purchase-attachments/:id` (wajib login). Admin bisa menambah atau menghapus bukti dari riwayat belanja (tombol **Bukti**).
+- Folder `storage/` tidak publik dan diabaikan git. Foto dibuka lewat `GET /api/shopping/purchase-attachments/:id` (admin). Admin bisa menambah atau menghapus bukti dari riwayat belanja (tombol **Bukti**).
 - Jika unggah foto gagal, belanja tetap tersimpan; tambahkan fotonya dari riwayat.
 - **Backup production:** sertakan folder `storage/` selain database.
 

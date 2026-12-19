@@ -91,19 +91,26 @@ const activityLogs = async ({ page, action, search, from, to } = {}) => {
     .slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   return {
-    logs: rows.map((row) => ({
-      id: `${row.source}-${row.id}`,
-      kind: row.kind,
-      purchaseItemId: row.purchase_item_id,
-      purchaseId: row.purchase_id,
-      supplierName: row.supplier_name || "",
-      itemName: row.item_name,
-      action: row.action,
-      oldData: parseJson(row.old_data),
-      newData: parseJson(row.new_data),
-      userName: row.user_name || "Admin",
-      createdAt: row.created_at,
-    })),
+    logs: rows.map((row) => {
+      const oldData = parseJson(row.old_data);
+      const newData = parseJson(row.new_data);
+      return {
+        id: `${row.source}-${row.id}`,
+        // A change of the nota itself (tanggal, toko, ...) has no barang, so
+        // no kategori.
+        kind: newData?.nota && row.source === "supply" ? "Lainnya" : row.kind,
+        purchaseItemId: row.purchase_item_id,
+        purchaseId: row.purchase_id,
+        // A deleted nota leaves its toko in the log.
+        supplierName: row.supplier_name || oldData?.nota?.supplierName || "",
+        itemName: row.item_name,
+        action: row.action,
+        oldData,
+        newData,
+        userName: row.user_name || "Admin",
+        createdAt: row.created_at,
+      };
+    }),
     total: results.reduce((sum, result) => sum + result.total, 0),
     page: currentPage,
     pageSize: PAGE_SIZE,

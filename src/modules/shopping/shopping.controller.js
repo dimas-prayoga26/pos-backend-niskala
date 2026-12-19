@@ -1,7 +1,5 @@
-const createHttpError = require("http-errors");
 const { emitRealtimeEvent } = require("../../infrastructure/realtime/socket");
 const asyncHandler = require("../../shared/http/asyncHandler");
-const { isAdmin } = require("../../shared/middleware/authorize");
 const attachments = require("./shopping.attachments");
 const shopping = require("./shopping.service");
 const supplyShopping = require("./shopping.supply");
@@ -31,6 +29,23 @@ const getBelanjaNotas = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await belanjaHistory.listPosted(req.query) });
 });
 
+// Ubah of a posted nota: its tanggal, toko, sumber pembayaran or catatan. Both
+// nota of one struk change together.
+const updateBelanjaNota = asyncHandler(async (req, res) => {
+  const data = await belanjaHistory.correctNota(req.params.kind, req.params.id, req.body, req.user);
+  emitRealtimeEvent("shopping:changed", { action: "nota-updated" });
+  res.json({ success: true, data });
+});
+
+// Hapus of a posted nota; ?struk=1 takes the other nota of its struk along.
+const deleteBelanjaNota = asyncHandler(async (req, res) => {
+  const { kind, id } = req.params;
+  const data = await belanjaHistory.removeNota(kind, id, { wholeStruk: req.query.struk === "1" }, req.user);
+  emitRealtimeEvent("stock:changed", { action: "nota-deleted" });
+  emitRealtimeEvent("shopping:changed", { action: "nota-deleted" });
+  res.json({ success: true, data });
+});
+
 // History button of the Belanja page (admins): every line created, changed
 // or deleted, newest first, 10 a page (?page=&action=&search=).
 const getShoppingActivityLogs = asyncHandler(async (req, res) => {
@@ -57,13 +72,6 @@ const deleteSupplier = asyncHandler(async (req, res) => {
   res.json({ success: true, message: `Suplier ${data.name} dihapus.`, data });
 });
 
-// Staff save drafts ("Simpan Draft"); posting moves stock and saldo, so only
-// admins post ("Simpan & Posting" or approving a draft).
-const requirePostingRight = (req) => {
-  if (req.body?.status !== "draft" && !isAdmin(req)) {
-    throw createHttpError(403, "Hanya admin yang bisa memposting belanja. Simpan sebagai draft.");
-  }
-};
 const notifyNota = (prefix, action, movedStock) => {
   if (movedStock) {
     emitRealtimeEvent("stock:changed", { action: `${prefix}-${action === "created" ? "received" : action}` });
@@ -85,13 +93,11 @@ const notaHandlers = (service, prefix) => ({
   }),
   // A replayed request (same requestId and payload) returns 200 without side effects.
   create: asyncHandler(async (req, res) => {
-    requirePostingRight(req);
     const data = await service.save(req.body, req.user);
     if (!data.duplicate) notifyNota(prefix, "created", data.status === "posted");
     res.status(data.duplicate ? 200 : 201).json({ success: true, data });
   }),
   updateDraft: asyncHandler(async (req, res) => {
-    requirePostingRight(req);
     const data = await service.updateDraft(req.params.id, req.body, req.user);
     notifyNota(prefix, data.status === "posted" ? "posted" : "draft-updated", data.status === "posted");
     res.json({ success: true, data });
@@ -115,15 +121,14 @@ const notaHandlers = (service, prefix) => ({
 const raw = notaHandlers(shopping, "purchase");
 const supply = notaHandlers(supplyShopping, "supply-purchase");
 
-// Bukti nota handlers for one kind of nota. Staff may change the photos of
-// a draft; only admins those of a posted nota.
+// Bukti nota handlers for one kind of nota.
 const receiptHandlers = (receipts) => ({
   add: asyncHandler(async (req, res) => {
-    const data = await receipts.add(req.params.id, req.files, req.user?.id, { onlyDraft: !isAdmin(req) });
+    const data = await receipts.add(req.params.id, req.files, req.user?.id);
     emitRealtimeEvent("shopping:changed", { action: "purchase-attachments-added" });
     res.status(201).json({ success: true, data });
   }),
-  // Served inline to logged-in users only; the photo never changes, so the
+  // Served inline to admins only; the photo never changes, so the
   // browser may cache it privately.
   get: asyncHandler(async (req, res) => {
     const attachment = await receipts.find(req.params.id);
@@ -140,7 +145,7 @@ const receiptHandlers = (receipts) => ({
     });
   }),
   remove: asyncHandler(async (req, res) => {
-    const data = await receipts.remove(req.params.id, { onlyDraft: !isAdmin(req) });
+    const data = await receipts.remove(req.params.id);
     emitRealtimeEvent("shopping:changed", { action: "purchase-attachment-deleted" });
     res.json({ success: true, data });
   }),
@@ -154,6 +159,7 @@ module.exports = {
   createPurchase: raw.create,
   createSupplier,
   createSupplyPurchase: supply.create,
+  deleteBelanjaNota,
   deletePurchaseAttachment: rawReceipts.remove,
   deletePurchaseDraft: raw.removeDraft,
   deletePurchaseItem: raw.deleteItem,
@@ -174,6 +180,7 @@ module.exports = {
   getShoppingActivityLogs,
   getShoppingSummary,
   getSuppliers,
+  updateBelanjaNota,
   updatePurchaseDraft: raw.updateDraft,
   updatePurchaseItem: raw.updateItem,
   updateSupplier,

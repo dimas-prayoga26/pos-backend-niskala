@@ -1,6 +1,6 @@
 // Bukti nota: photos of a purchase's paper receipt, for the finance audit.
 // Files are stored in PURCHASE_RECEIPT_DIR (outside the public uploads folder)
-// under a random name and only served to logged-in users by
+// under a random name and only served to admins by
 // GET /api/shopping/purchase-attachments/:id (belanja bahan baku) or
 // GET /api/shopping/supply-purchase-attachments/:id (belanja perlengkapan).
 const createError = require("http-errors");
@@ -51,12 +51,8 @@ const createAttachmentService = (db, dir = PURCHASE_RECEIPT_DIR, target = RECEIP
     return rows.map(row => ({ id: row.id, url: target.url(row.id), name: row.original_name, createdAt: row.created_at }));
   };
 
-  const draftOnlyError = () =>
-    createError(403, "Bukti nota yang sudah diposting hanya bisa diubah admin.");
-
-  // files: multer memory files ({ buffer, originalname, size }). onlyDraft:
-  // the uploader is not an admin, so the nota must still be a draft.
-  const add = async (purchaseId, files, userId = null, { onlyDraft = false } = {}) => {
+  // files: multer memory files ({ buffer, originalname, size }).
+  const add = async (purchaseId, files, userId = null) => {
     purchaseId = number(purchaseId, 1, 4294967295, 0, "ID belanja");
     if (!Array.isArray(files) || !files.length) throw createError(400, "Pilih foto bukti nota.");
     const images = files.map(file => {
@@ -71,11 +67,10 @@ const createAttachmentService = (db, dir = PURCHASE_RECEIPT_DIR, target = RECEIP
     try {
       await connection.beginTransaction();
       const [[purchase]] = await connection.query(
-        `SELECT id, status FROM ${target.purchases} WHERE id = ? FOR UPDATE`,
+        `SELECT id FROM ${target.purchases} WHERE id = ? FOR UPDATE`,
         [purchaseId]
       );
       if (!purchase) throw createError(404, "Belanja tidak ditemukan.");
-      if (onlyDraft && purchase.status !== "draft") throw draftOnlyError();
       const [[{ total }]] = await connection.query(
         `SELECT COUNT(*) AS total FROM ${target.attachments} WHERE purchase_id = ?`,
         [purchaseId]
@@ -114,12 +109,8 @@ const createAttachmentService = (db, dir = PURCHASE_RECEIPT_DIR, target = RECEIP
   };
 
   // The row goes first; a file left behind by a failed unlink is harmless.
-  const remove = async (id, { onlyDraft = false } = {}) => {
+  const remove = async (id) => {
     const attachment = await find(id);
-    if (onlyDraft) {
-      const [[purchase]] = await db.query(`SELECT status FROM ${target.purchases} WHERE id = ?`, [attachment.purchaseId]);
-      if (purchase?.status !== "draft") throw draftOnlyError();
-    }
     await db.query(`DELETE FROM ${target.attachments} WHERE id = ?`, [attachment.id]);
     await fs.unlink(attachment.filePath).catch(error => {
       if (error.code !== "ENOENT") throw error;

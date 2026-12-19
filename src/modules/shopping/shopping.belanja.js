@@ -2,8 +2,12 @@
 // per belanja. A belanja holding bahan baku and barang Lainnya is saved as two
 // nota sharing belanja_key (see notaSchema); here they are one struk again,
 // bahan baku first. Every other nota is a struk on its own.
+// Ubah and Hapus of a posted nota (admins) are here too: a struk is corrected
+// as a whole, both its nota in one transaction.
+const createError = require("http-errors");
 const { number } = require("../../shared/utils/validate");
 const { dateRange } = require("./shopping.nota");
+const { normalizeNotaPatch } = require("./shopping.validation");
 
 const STRUK_PAGE_SIZE = 10;
 const KIND_ORDER = ["raw", "supply"];
@@ -61,7 +65,61 @@ const createBelanjaHistory = (engines) => {
     };
   };
 
-  return { listPosted };
+  // The posted nota of the struk that nota (kind, id) is on: itself, and the
+  // one sharing its belanja_key, bahan baku first.
+  const notasOfStruk = async (connection, kind, id) => {
+    const engine = ordered.find((each) => each.kind === kind);
+    const [[nota]] = await connection.query(`SELECT id, belanja_key FROM ${engine.purchasesTable} WHERE id = ?`, [id]);
+    if (!nota?.belanja_key) return [{ engine, id }];
+    const refs = [];
+    for (const each of ordered) {
+      const [rows] = await connection.query(
+        `SELECT id FROM ${each.purchasesTable} WHERE belanja_key = ? AND status = 'posted' ORDER BY id`,
+        [nota.belanja_key]
+      );
+      refs.push(...rows.map((row) => ({ engine: each, id: row.id })));
+    }
+    return refs.some((ref) => ref.engine === engine && ref.id === id) ? refs : [{ engine, id }];
+  };
+  const notaRef = (kind, id) => {
+    if (!KIND_ORDER.includes(kind)) throw createError(404, "Nota tidak ditemukan.");
+    return [kind, number(id, 1, 4294967295, 0, "ID nota")];
+  };
+  const inTransaction = (fn) => ordered[0].withTransaction(fn);
+
+  // Corrects the tanggal, toko, sumber pembayaran or catatan of a posted nota.
+  // The nota of one struk are one receipt, so they change together.
+  const correctNota = async (kind, id, body, user) => {
+    const ref = notaRef(kind, id);
+    const patch = normalizeNotaPatch(body);
+    return inTransaction(async (connection) => {
+      const notas = [];
+      for (const { engine, id: notaId } of await notasOfStruk(connection, ...ref)) {
+        notas.push(await engine.correctPosted(connection, notaId, patch, user));
+      }
+      return { notas };
+    });
+  };
+
+  // Deletes a posted nota, or with wholeStruk every nota of its struk: stock
+  // and saldo go back as if it was never posted.
+  const removeNota = async (kind, id, { wholeStruk = false } = {}, user) => {
+    const ref = notaRef(kind, id);
+    const removed = await inTransaction(async (connection) => {
+      const refs = wholeStruk
+        ? await notasOfStruk(connection, ...ref)
+        : [{ engine: ordered.find((each) => each.kind === ref[0]), id: ref[1] }];
+      const done = [];
+      for (const { engine, id: notaId } of refs) {
+        done.push({ engine, ...(await engine.removePosted(connection, notaId, user)) });
+      }
+      return done;
+    });
+    await Promise.all(removed.map(({ engine, photos }) => engine.discardPhotos(photos)));
+    return { notas: removed.map(({ nota }) => nota) };
+  };
+
+  return { correctNota, listPosted, removeNota };
 };
 
 // One struk: the toko, tanggal and sumber of its first nota, its nota (parts)
