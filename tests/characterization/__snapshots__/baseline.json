@@ -19394,6 +19394,7 @@
          "pack_size": null,
          "unit_price": "20.00",
          "total": "10000.00",
+         "note": "",
          "cost_total": "10000.00",
          "stock_quantity": "0.50",
          "stock_unit": "kg",
@@ -19437,6 +19438,7 @@
          "pack_size": null,
          "unit_price": "160000.00",
          "total": "240000.00",
+         "note": "",
          "cost_total": "240000.00",
          "stock_quantity": "1.50",
          "stock_unit": "kg",
@@ -19454,6 +19456,7 @@
          "pack_size": null,
          "unit_price": "15000.00",
          "total": "30000.00",
+         "note": "",
          "cost_total": "30000.00",
          "stock_quantity": "2.00",
          "stock_unit": "kg",
@@ -19471,6 +19474,7 @@
          "pack_size": null,
          "unit_price": "500.00",
          "total": "50000.00",
+         "note": "",
          "cost_total": "50000.00",
          "stock_quantity": "100.00",
          "stock_unit": "pcs",
@@ -19758,6 +19762,7 @@
          "pack_size": null,
          "unit_price": "160000.00",
          "total": "240000.00",
+         "note": "",
          "cost_total": "240000.00",
          "stock_quantity": "1.50",
          "stock_unit": "kg",
@@ -19775,6 +19780,7 @@
          "pack_size": null,
          "unit_price": "15000.00",
          "total": "30000.00",
+         "note": "",
          "cost_total": "30000.00",
          "stock_quantity": "2.00",
          "stock_unit": "kg",
@@ -19792,6 +19798,7 @@
          "pack_size": null,
          "unit_price": "500.00",
          "total": "50000.00",
+         "note": "",
          "cost_total": "50000.00",
          "stock_quantity": "100.00",
          "stock_unit": "pcs",
@@ -37401,7 +37408,7 @@
     ]
    },
    "history_stock_raw_purchase_items": {
-    "ddl": "CREATE TABLE `history_stock_raw_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `stock_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) DEFAULT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `stock_item_id` (`stock_item_id`),\n  KEY `fk_raw_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_raw_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_2` FOREIGN KEY (`stock_item_id`) REFERENCES `stock_raw_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_stock_raw_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `stock_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) DEFAULT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `stock_item_id` (`stock_item_id`),\n  KEY `fk_raw_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_raw_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_2` FOREIGN KEY (`stock_item_id`) REFERENCES `stock_raw_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -37414,6 +37421,7 @@
       "pack_size": null,
       "unit_price": "160000.00",
       "total": "240000.00",
+      "note": "",
       "cost_total": "240000.00",
       "stock_quantity": "1.50",
       "stock_unit": "kg",
@@ -37431,6 +37439,7 @@
       "pack_size": null,
       "unit_price": "550.00",
       "total": "44000.00",
+      "note": "",
       "cost_total": "44000.00",
       "stock_quantity": "80.00",
       "stock_unit": "pcs",
@@ -37448,6 +37457,7 @@
       "pack_size": null,
       "unit_price": "20.00",
       "total": "10000.00",
+      "note": "",
       "cost_total": "10000.00",
       "stock_quantity": "0.50",
       "stock_unit": "kg",
@@ -37540,7 +37550,7 @@
     "rows": []
    },
    "history_stock_supply_purchase_items": {
-    "ddl": "CREATE TABLE `history_stock_supply_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `supply_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `category` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) NOT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `idx_supply_purchase_items_item` (`supply_item_id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `fk_supply_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_supply_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_2` FOREIGN KEY (`supply_item_id`) REFERENCES `stock_supply_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_stock_supply_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `supply_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `category` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) NOT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `idx_supply_purchase_items_item` (`supply_item_id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `fk_supply_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_supply_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_2` FOREIGN KEY (`supply_item_id`) REFERENCES `stock_supply_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": []
    },
    "history_stock_supply_purchases": {
@@ -48559,7 +48569,7 @@
     ]
    },
    "history_stock_raw_purchase_items": {
-    "ddl": "CREATE TABLE `history_stock_raw_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `stock_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) DEFAULT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `stock_item_id` (`stock_item_id`),\n  KEY `fk_raw_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_raw_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_2` FOREIGN KEY (`stock_item_id`) REFERENCES `stock_raw_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_stock_raw_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `stock_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) DEFAULT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `stock_item_id` (`stock_item_id`),\n  KEY `fk_raw_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_raw_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_raw_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_raw_purchase_items_ibfk_2` FOREIGN KEY (`stock_item_id`) REFERENCES `stock_raw_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": [
      {
       "id": 1,
@@ -48572,6 +48582,7 @@
       "pack_size": null,
       "unit_price": "160000.00",
       "total": "240000.00",
+      "note": "",
       "cost_total": "240000.00",
       "stock_quantity": "1.50",
       "stock_unit": "kg",
@@ -48589,6 +48600,7 @@
       "pack_size": null,
       "unit_price": "550.00",
       "total": "44000.00",
+      "note": "",
       "cost_total": "44000.00",
       "stock_quantity": "80.00",
       "stock_unit": "pcs",
@@ -48606,6 +48618,7 @@
       "pack_size": null,
       "unit_price": "20.00",
       "total": "10000.00",
+      "note": "",
       "cost_total": "10000.00",
       "stock_quantity": "0.50",
       "stock_unit": "kg",
@@ -48698,7 +48711,7 @@
     "rows": []
    },
    "history_stock_supply_purchase_items": {
-    "ddl": "CREATE TABLE `history_stock_supply_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `supply_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `category` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) NOT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `idx_supply_purchase_items_item` (`supply_item_id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `fk_supply_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_supply_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_2` FOREIGN KEY (`supply_item_id`) REFERENCES `stock_supply_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE `history_stock_supply_purchase_items` (\n  `id` int unsigned NOT NULL AUTO_INCREMENT,\n  `purchase_id` int unsigned NOT NULL,\n  `supply_item_id` int unsigned DEFAULT NULL,\n  `item_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `merk_id` int unsigned DEFAULT NULL,\n  `category` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `quantity` decimal(12,3) NOT NULL,\n  `unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `pack_size` decimal(12,3) DEFAULT NULL,\n  `unit_price` decimal(14,2) NOT NULL,\n  `total` decimal(14,2) NOT NULL,\n  `note` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',\n  `cost_total` decimal(14,2) NOT NULL DEFAULT '0.00',\n  `stock_quantity` decimal(12,2) NOT NULL,\n  `stock_unit` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `stock_unit_cost` int NOT NULL DEFAULT '0',\n  `stock_value_after` decimal(14,2) NOT NULL DEFAULT '0.00',\n  PRIMARY KEY (`id`),\n  KEY `idx_supply_purchase_items_item` (`supply_item_id`),\n  KEY `purchase_id` (`purchase_id`),\n  KEY `fk_supply_purchase_items_merk` (`merk_id`),\n  CONSTRAINT `fk_supply_purchase_items_merk` FOREIGN KEY (`merk_id`) REFERENCES `merk` (`id`) ON DELETE SET NULL,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_1` FOREIGN KEY (`purchase_id`) REFERENCES `history_stock_supply_purchases` (`id`) ON DELETE CASCADE,\n  CONSTRAINT `history_stock_supply_purchase_items_ibfk_2` FOREIGN KEY (`supply_item_id`) REFERENCES `stock_supply_items` (`id`) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
     "rows": []
    },
    "history_stock_supply_purchases": {

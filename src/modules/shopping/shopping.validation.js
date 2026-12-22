@@ -119,10 +119,22 @@ const merkOf = item => {
   if (hasId) return { merkId: number(item.merkId, 1, 4294967295, 0, "Merk") };
   return hasName ? { merkName: clean(item.merkName, 150, "Merk") } : {};
 };
+// Catatan of one barang (optional, 255): blank is none, left out of the line
+// so the payload hash of a line without catatan stays as before.
+const LINE_NOTE_MAX = 255;
+const lineNoteOf = value => {
+  if (value == null || (typeof value === "string" && !value.trim())) return "";
+  return clean(typeof value === "string" ? value : String(value), LINE_NOTE_MAX, "Catatan barang");
+};
+const noteOf = item => {
+  const note = lineNoteOf(item?.note);
+  return note ? { note } : {};
+};
 // unitRequired false: a line without unit takes its item's unit (Lainnya).
 const normalizeLine = (item, idKey, { unitRequired = true } = {}) => ({
   ...reference(item?.[idKey], item?.itemName, idKey, "itemName", "Barang"),
   ...merkOf(item),
+  ...noteOf(item),
   quantity: number(item?.quantity, 0.001, 999999999, 3, "Qty"),
   ...(unitRequired || item?.unit ? { unit: unit(item?.unit) } : {}),
   ...packOf(item),
@@ -160,6 +172,8 @@ const normalizeItemPatch = (body, { unitRequired = true, spendingOnly = false } 
   unitPrice: number(body?.unitPrice, 0, 999999999999.99, 2, "Harga satuan"),
   ...totalOf(body),
   ...merkPatchOf(body),
+  // The catatan stays unless the patch sends it; blank clears it.
+  ...(body && "note" in body ? { note: lineNoteOf(body.note) } : {}),
 });
 
 module.exports = {
