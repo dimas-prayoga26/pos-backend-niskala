@@ -3329,6 +3329,96 @@ describe("regressions", () => {
     });
   });
 
+  it("keeps the catatan of each purchase line through draft, posting and Ubah, for bahan baku and lainnya", async () => {
+    const buy = (path, requestId, items, extra = {}) =>
+      request("POST", path, {
+        as: "admin",
+        body: { requestId, date: "2026-10-05", suplierName: "Toko Catatan", paymentMethod: "Cash", items, ...extra },
+      });
+    const notasOf = async (path, search) =>
+      (await request("GET", `${path}/notas?search=${encodeURIComponent(search)}`, { as: "admin" })).body.data.notas;
+    const stockOf = async (name) => {
+      const [[row]] = await db.query("SELECT stock, unit_cost FROM stock_raw_items WHERE name = ?", [name]);
+      return row && [Number(row.stock), Number(row.unit_cost)];
+    };
+
+    // Typed with spaces, saved trimmed; a blank or missing catatan is none.
+    const posted = await buy("/api/shopping/purchases", "note-purchase-0000001", [
+      { itemName: "Susu Catatan", note: "  untuk   event Sabtu ", quantity: 1000, unit: "ml", unitPrice: 20 },
+      { itemName: "Gula Catatan", note: "   ", quantity: 500, unit: "gr", unitPrice: 10 },
+      { itemName: "Garam Catatan", quantity: 100, unit: "gr", unitPrice: 5 },
+    ]);
+    assert.equal(posted.status, 201, JSON.stringify(posted.body));
+    const [nota] = await notasOf("/api/shopping/purchases", "Toko Catatan");
+    assert.deepEqual(
+      nota.items.map((item) => [item.itemName, item.note ?? null]),
+      [["Susu Catatan", "untuk event Sabtu"], ["Gula Catatan", null], ["Garam Catatan", null]]
+    );
+    // Per Item: itemNote is the barang's, note stays the nota's.
+    const perItem = (await request("GET", `/api/shopping/purchases?search=${encodeURIComponent("Susu Catatan")}`, { as: "admin" })).body.data;
+    const [susuRow] = perItem.itemGroups.find((group) => group.itemName === "Susu Catatan").histories;
+    assert.equal(susuRow.itemNote, "untuk event Sabtu");
+    assert.equal(susuRow.note, "");
+
+    // Too long saves nothing.
+    const long = await buy("/api/shopping/purchases", "note-purchase-bad-0001", [
+      { itemName: "Kopi Catatan", note: "x".repeat(256), quantity: 100, unit: "gr", unitPrice: 50 },
+    ]);
+    assert.equal(long.status, 400);
+    assert.match(long.body.message, /Catatan barang/);
+    assert.equal((await notasOf("/api/shopping/purchases", "Kopi Catatan")).length, 0);
+
+    // Ubah baris changes or clears the catatan and keeps it when not sent;
+    // the catatan moves no stock or COGS.
+    const garam = nota.items.find((item) => item.itemName === "Garam Catatan");
+    const before = await stockOf("Garam Catatan");
+    const editLine = (body) =>
+      request("PUT", `/api/shopping/purchase-items/${garam.id}`, {
+        as: "admin",
+        body: { quantity: 100, unit: "gr", unitPrice: 5, ...body },
+      });
+    const noteOfGaram = async () =>
+      (await notasOf("/api/shopping/purchases", "Toko Catatan"))
+        .find((row) => row.id === nota.id)
+        .items.find((item) => item.id === garam.id).note ?? null;
+    assert.equal((await editLine({ note: "beli 2 bungkus" })).status, 200);
+    assert.equal(await noteOfGaram(), "beli 2 bungkus");
+    assert.equal((await editLine({})).status, 200);
+    assert.equal(await noteOfGaram(), "beli 2 bungkus");
+    assert.deepEqual(await stockOf("Garam Catatan"), before);
+    assert.equal((await editLine({ note: "" })).status, 200);
+    assert.equal(await noteOfGaram(), null);
+
+    // A draft keeps its catatan, and Simpan & Posting keeps the one sent.
+    const draft = await buy("/api/shopping/purchases", "note-purchase-draft-01", [
+      { itemName: "Teh Catatan", note: "stok cadangan", quantity: 25, unit: "pcs", unitPrice: 400 },
+    ], { status: "draft" });
+    assert.equal(draft.status, 201, JSON.stringify(draft.body));
+    const drafts = (await request("GET", "/api/shopping/purchases/drafts", { as: "admin" })).body.data;
+    assert.equal(drafts.find((row) => row.id === draft.body.data.id).items[0].note, "stok cadangan");
+    const postedDraft = await request("PUT", `/api/shopping/purchases/${draft.body.data.id}`, {
+      as: "admin",
+      body: {
+        date: "2026-10-05",
+        suplierName: "Toko Catatan",
+        paymentMethod: "Cash",
+        items: [{ itemName: "Teh Catatan", note: "stok cadangan dapur", quantity: 25, unit: "pcs", unitPrice: 400 }],
+      },
+    });
+    assert.equal(postedDraft.status, 200, JSON.stringify(postedDraft.body));
+    assert.equal((await notasOf("/api/shopping/purchases", "Teh Catatan"))[0].items[0].note, "stok cadangan dapur");
+
+    // Barang Lainnya carry a catatan the same way.
+    const supply = await buy("/api/shopping/supply-purchases", "note-supply-00000001", [
+      { itemName: "Pulpen Catatan", category: "Operasional", note: "untuk kasir", quantity: 12, unitPrice: 2000 },
+    ]);
+    assert.equal(supply.status, 201, JSON.stringify(supply.body));
+    assert.equal((await notasOf("/api/shopping/supply-purchases", "Pulpen Catatan"))[0].items[0].note, "untuk kasir");
+    const supplyGroups = (await request("GET", `/api/shopping/supply-purchases?search=${encodeURIComponent("Pulpen Catatan")}`, { as: "admin" })).body.data.itemGroups;
+    assert.equal(supplyGroups[0].histories[0].itemNote, "untuk kasir");
+    assert.equal(supplyGroups[0].histories[0].note, "");
+  });
+
   it("rejects a second bahan baku with the same name with 409 instead of 500", async () => {
     const body = { name: "Sirup Uji", category: "Sirup", unit: "ml", stock: 0, minimumStock: 100 };
     const created = await request("POST", "/api/stock-item", { as: "admin", body });

@@ -8,6 +8,7 @@
 //                      diskon; this is what enters stock and COGS
 //   items.pack_size    isi per kemasan: a line bought by the package (1 dus)
 //                      adds quantity x pack_size of its stock_unit (24 botol)
+//   items.note         catatan of one barang ('' for none)
 // Runs after the payment source and perlengkapan tables exist.
 const NOTA_TABLES = [
   {
@@ -72,6 +73,9 @@ const ensureNotaSchema = async (db) => {
     }
     if (!(await columnsOf(db, items)).has("pack_size")) {
       await db.query(`ALTER TABLE ${items} ADD COLUMN pack_size DECIMAL(12,3) NULL AFTER unit`);
+    }
+    if (!(await columnsOf(db, items)).has("note")) {
+      await db.query(`ALTER TABLE ${items} ADD COLUMN note VARCHAR(255) NOT NULL DEFAULT '' AFTER total`);
     }
   }
 

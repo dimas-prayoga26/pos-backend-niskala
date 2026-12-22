@@ -218,8 +218,8 @@ const createNotaEngine = (db, cfg) => {
         : null;
       await connection.query(
         `INSERT INTO ${cfg.items}
-          (purchase_id, ${cfg.itemFk}, item_name, merk_id, ${cfg.lineCategory ? "category, " : ""}quantity, unit, pack_size, unit_price, total, cost_total, stock_quantity, stock_unit)
-         VALUES (?, ?, ?, ?, ${cfg.lineCategory ? "?, " : ""}?, ?, ?, ?, ?, ?, ?, ?)`,
+          (purchase_id, ${cfg.itemFk}, item_name, merk_id, ${cfg.lineCategory ? "category, " : ""}quantity, unit, pack_size, unit_price, total, note, cost_total, stock_quantity, stock_unit)
+         VALUES (?, ?, ?, ?, ${cfg.lineCategory ? "?, " : ""}?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           purchaseId,
           stock ? stock.id : null,
@@ -231,6 +231,7 @@ const createNotaEngine = (db, cfg) => {
           packSize,
           item.unitPrice,
           lineAmount(item),
+          item.note || "",
           totals.costTotals[index],
           packSize ? round3(item.quantity * packSize) : item.quantity,
           packSize ? packUnit : stock?.unit || item.unit,
@@ -662,6 +663,7 @@ const createNotaEngine = (db, cfg) => {
           stock_unit: stockUnit,
           // The merk stays unless the patch sets or drops it.
           merk_id: "merk" in edit ? await merkIdOf(connection, edit.merk) : target.merk_id,
+          note: "note" in edit ? edit.note : target.note || "",
         };
       }
       const nextLines = lines
@@ -693,10 +695,10 @@ const createNotaEngine = (db, cfg) => {
           await connection.query(
             `UPDATE ${cfg.items}
              SET quantity = ?, unit = ?, pack_size = ?, unit_price = ?, total = ?, cost_total = ?,
-                 stock_quantity = ?, stock_unit = ?, stock_unit_cost = ?, stock_value_after = ?, merk_id = ?
+                 stock_quantity = ?, stock_unit = ?, stock_unit_cost = ?, stock_value_after = ?, merk_id = ?, note = ?
              WHERE id = ?`,
             [line.quantity, line.unit, line.pack_size, line.unit_price, line.total, totals.costTotals[index],
-              line.stock_quantity, line.stock_unit, state.averageCost, state.stockValue, line.merk_id, line.id]
+              line.stock_quantity, line.stock_unit, state.averageCost, state.stockValue, line.merk_id, line.note, line.id]
           );
         } else if (Number(line.cost_total) !== totals.costTotals[index]) {
           await connection.query(`UPDATE ${cfg.items} SET cost_total = ? WHERE id = ?`, [totals.costTotals[index], line.id]);
@@ -795,6 +797,7 @@ const createNotaEngine = (db, cfg) => {
           [cfg.itemIdKey]: line[cfg.itemFk],
           itemName: line.item_name,
           ...merkFields(line),
+          ...(line.note && { note: line.note }),
           ...(cfg.lineCategory && { category: posted ? line.current_category : line.category }),
           quantity: Number(line.quantity),
           unit: line.unit,

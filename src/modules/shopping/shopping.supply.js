@@ -27,6 +27,7 @@ const snapshotItem = row => ({
   ...(row.pack_size != null && { packSize: Number(row.pack_size) }),
   unitPrice: Number(row.unit_price),
   total: Number(row.total),
+  ...(row.note && { note: row.note }),
   stockQuantity: stockQuantityValue(row.stock_quantity),
   stockUnit: row.stock_unit,
   stockAverageCost: Number(row.stock_unit_cost || 0),
@@ -106,7 +107,7 @@ const createSupplyShoppingService = (db, { receiptDir } = {}) => {
       throw createError(400, `Kategori harus ${SUPPLY_CATEGORIES.join(", ")}.`);
     }
     const [rows] = await db.query(
-      `SELECT i.*, p.purchase_date, p.suplier_name, p.payment_method, p.note,
+      `SELECT i.*, p.purchase_date, p.suplier_name, p.payment_method, p.note, i.note AS item_note,
               s.stock, s.unit AS current_unit, s.unit_cost, s.stock_value, s.category AS current_category,
               m.name AS merk_name
        FROM history_stock_supply_purchase_items i
@@ -166,6 +167,8 @@ const createSupplyShoppingService = (db, { receiptDir } = {}) => {
         supplierName: row.suplier_name,
         paymentMethod: row.payment_method,
         note: row.note || "",
+        // The catatan of this barang (note is the nota's).
+        ...(row.item_note && { itemNote: row.item_note }),
         attachments: attachmentsByPurchase.get(row.purchase_id) || [],
       });
     });
