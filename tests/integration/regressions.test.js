@@ -1089,6 +1089,44 @@ describe("regressions", () => {
     assert.deepEqual([logs[1].oldData.nota.date, logs[1].newData.nota.date], ["2026-10-18", "2026-10-17"]);
   });
 
+  it("changes the kategori of a barang Lainnya from Ubah Nota, for admins only", async () => {
+    const made = await request("POST", "/api/shopping/supply-purchases", {
+      as: "admin",
+      body: {
+        requestId: "ubah-kategori-0001",
+        date: "2026-10-19",
+        suplierName: "Toko Ubah Kategori",
+        paymentMethod: "Cash",
+        items: [{ itemName: "Keset Ubah", category: "Perlengkapan", quantity: 2, unitPrice: 15000 }],
+      },
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const path = `/api/shopping/belanja-notas/supply/${made.body.data.id}`;
+    const lineOf = async () =>
+      (await request("GET", "/api/shopping/belanja-notas?search=Toko%20Ubah%20Kategori", { as: "admin" })).body.data.struks[0].parts[0].items[0];
+    const { id } = await lineOf();
+    const body = { categories: [{ id, category: "Operasional" }] };
+    assert.equal((await request("PATCH", path, { as: "cashier", body })).status, 403);
+    assert.equal((await lineOf()).category, "Perlengkapan");
+    const changed = await request("PATCH", path, { as: "admin", body });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    assert.equal((await lineOf()).category, "Operasional");
+    assert.equal((await request("PATCH", path, { as: "admin", body: { categories: [{ id, category: "Bahan Baku" }] } })).status, 400);
+
+    const [log] = (await request("GET", "/api/shopping/activity-logs?search=Keset%20Ubah", { as: "admin" })).body.data.logs;
+    assert.deepEqual(
+      [log.action, log.itemName, log.kind, log.oldData.category, log.newData.category],
+      ["edit", "Keset Ubah", "Operasional", "Perlengkapan", "Operasional"]
+    );
+
+    // A line kept as a record has no barang: its kategori is read from the log.
+    await db.query("UPDATE history_stock_supply_purchase_items SET supply_item_id = NULL WHERE id = ?", [id]);
+    assert.equal((await request("PATCH", path, { as: "admin", body: { categories: [{ id, category: "Promosi" }] } })).status, 200);
+    assert.equal((await lineOf()).category, "Promosi");
+    const [record] = (await request("GET", "/api/shopping/activity-logs?search=Keset%20Ubah", { as: "admin" })).body.data.logs;
+    assert.deepEqual([record.kind, record.newData.category], ["Promosi", "Promosi"]);
+  });
+
   it("keeps Socket.IO off while Pusher carries realtime, answering old pages at once", async () => {
     const polling = await fetch(`${server.baseUrl}/socket.io/?EIO=4&transport=polling`);
     assert.equal(polling.status, 410);

@@ -87,15 +87,29 @@ const createBelanjaHistory = (engines) => {
   };
   const inTransaction = (fn) => ordered[0].withTransaction(fn);
 
-  // Corrects the tanggal, toko, sumber pembayaran or catatan of a posted nota.
-  // The nota of one struk are one receipt, so they change together.
+  // Corrects the tanggal, toko, sumber pembayaran or catatan of a posted nota,
+  // and the kategori of its barang Lainnya. The nota of one struk are one
+  // receipt, so they change together.
   const correctNota = async (kind, id, body, user) => {
     const ref = notaRef(kind, id);
-    const patch = normalizeNotaPatch(body);
+    const { categories = [], ...header } = normalizeNotaPatch(body);
     return inTransaction(async (connection) => {
+      const refs = await notasOfStruk(connection, ...ref);
       const notas = [];
-      for (const { engine, id: notaId } of await notasOfStruk(connection, ...ref)) {
-        notas.push(await engine.correctPosted(connection, notaId, patch, user));
+      if (Object.keys(header).length) {
+        for (const { engine, id: notaId } of refs) {
+          notas.push(await engine.correctPosted(connection, notaId, header, user));
+        }
+      }
+      if (categories.length) {
+        const found = new Set();
+        for (const { engine, id: notaId } of refs) {
+          if (!engine.correctCategories) continue;
+          (await engine.correctCategories(connection, notaId, categories, user)).forEach((lineId) => found.add(lineId));
+        }
+        if (categories.some(({ id: lineId }) => !found.has(lineId))) {
+          throw createError(400, "Kategori hanya bisa diubah untuk barang Lainnya di nota ini. Muat ulang halaman.");
+        }
       }
       return { notas };
     });

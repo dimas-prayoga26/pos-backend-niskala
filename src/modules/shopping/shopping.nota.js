@@ -556,6 +556,44 @@ const createNotaEngine = (db, cfg) => {
     return { kind: cfg.kind, id: header.id, ...after };
   };
 
+  // Gives lines of a posted nota another kategori ([{ id, category }], barang
+  // Lainnya only), in the caller's transaction. The kategori belongs to the
+  // barang, so its lines on every other nota follow; a line without a barang
+  // (kept as a record) changes alone. Stock and saldo stay as they are.
+  // Returns the ids of the lines that are on this nota.
+  const correctCategories = async (connection, purchaseId, categories, user) => {
+    const header = await lockPosted(connection, purchaseId);
+    const found = [];
+    for (const { id, category } of categories) {
+      const [[line]] = await connection.query(
+        `SELECT * FROM ${cfg.items} WHERE id = ? AND purchase_id = ? FOR UPDATE`,
+        [id, header.id]
+      );
+      if (!line) continue;
+      found.push(id);
+      const stockId = line[cfg.itemFk];
+      const [[stock]] = stockId
+        ? await connection.query(`SELECT category FROM ${cfg.stockTable} WHERE id = ? FOR UPDATE`, [stockId])
+        : [[]];
+      const before = stock?.category || line.category;
+      if (before === category) continue;
+      if (stock) {
+        await connection.query(`UPDATE ${cfg.stockTable} SET category = ? WHERE id = ?`, [category, stockId]);
+        await connection.query(`UPDATE ${cfg.items} SET category = ? WHERE ${cfg.itemFk} = ?`, [category, stockId]);
+      } else {
+        await connection.query(`UPDATE ${cfg.items} SET category = ? WHERE id = ?`, [category, id]);
+      }
+      await writeLineLog(connection, cfg, {
+        line,
+        action: "edit",
+        oldData: { ...cfg.snapshotLine(line), category: before },
+        newData: { ...cfg.snapshotLine(line), category },
+        user,
+      });
+    }
+    return found;
+  };
+
   // Deletes a posted nota with its lines and bukti, in the caller's
   // transaction: its barang leave the stock, its money goes back to the sumber
   // on the nota's own day, and the log keeps each line. The caller unlinks the
@@ -916,6 +954,7 @@ const createNotaEngine = (db, cfg) => {
     // For shopping.belanja: one belanja across both kinds.
     withTransaction,
     correctPosted,
+    ...(cfg.lineCategory && { correctCategories }),
     removePosted,
     discardPhotos,
     db,
