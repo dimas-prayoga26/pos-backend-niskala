@@ -630,6 +630,61 @@ let testPool, created = false, receiptDir;
   assert.deepEqual([await ledgerOf("raw_purchase_id",recordOnly.id),await allSources()],[[],beforeRecord]);
   await belanja.removeNota("raw",recordOnly.id,{},1);
   assert.deepEqual(await allSources(),beforeRecord);
+  // Ubah Nota also gives a barang Lainnya another kategori: the barang's own, so
+  // its other nota follow, while a line without a barang (kept as a record)
+  // changes alone. It moves no stock and no saldo.
+  const kategoriKey = crypto.randomBytes(16).toString("hex");
+  const kategoriNota = {suplierName:"Toko Kategori",paymentSourceId:kasir.id};
+  const kategoriSupply = await supply.save({...kategoriNota,date:"2026-12-05",belanjaKey:kategoriKey,requestId:crypto.randomUUID(),items:[
+    {itemName:"Gayung Kategori",category:"Perlengkapan",quantity:2,unit:"pcs",unitPrice:9000},
+    {itemName:"Kabel Kategori",category:"Operasional",quantity:1,unit:"pcs",unitPrice:20000},
+  ]},1);
+  const kategoriRaw = await shopping.save({...kategoriNota,date:"2026-12-05",belanjaKey:kategoriKey,requestId:crypto.randomUUID(),items:[{stockItemId:first.id,quantity:10,unit:"gr",unitPrice:60}]},1);
+  const gayungId = (await testPool.query("SELECT id FROM stock_supply_items WHERE name='Gayung Kategori'"))[0][0].id;
+  const kategoriLater = await supply.save({...kategoriNota,date:"2026-12-07",requestId:crypto.randomUUID(),items:[{supplyItemId:gayungId,quantity:1,unitPrice:9000}]},1);
+  const linesOfNota = async id => (await testPool.query("SELECT id, item_name, category, supply_item_id FROM history_stock_supply_purchase_items WHERE purchase_id=? ORDER BY id",[id]))[0];
+  const [gayungLine,kabelLine] = await linesOfNota(kategoriSupply.id);
+  // A record line, like the ones imported from the rekap sheet: no barang.
+  await testPool.query("UPDATE history_stock_supply_purchase_items SET supply_item_id=NULL WHERE id=?",[kabelLine.id]);
+  const kategoriOf = async day => { const summary = await summaryOf({from:day,to:day}); return [summary.bahanBaku,summary.peralatan,summary.perlengkapan,summary.promosi,summary.lainLain].map(card=>card.total); };
+  assert.deepEqual([await kategoriOf("2026-12-05"),await kategoriOf("2026-12-07")],[[600,0,18000,0,20000],[0,0,9000,0,0]]);
+  const kategoriSources = await allSources();
+  const [[gayungBefore]] = await testPool.query("SELECT stock, stock_value, unit_cost FROM stock_supply_items WHERE id=?",[gayungId]);
+  // Sent to the first nota of the struk (bahan baku), as Semua does.
+  await belanja.correctNota("raw",kategoriRaw.id,{categories:[{id:gayungLine.id,category:"Peralatan"},{id:kabelLine.id,category:"Promosi"}]},1);
+  assert.deepEqual([await kategoriOf("2026-12-05"),await kategoriOf("2026-12-07")],[[600,18000,0,20000,0],[0,9000,0,0,0]]);
+  assert.deepEqual((await linesOfNota(kategoriSupply.id)).map(line=>line.category),["Peralatan","Promosi"]);
+  assert.deepEqual((await linesOfNota(kategoriLater.id)).map(line=>line.category),["Peralatan"]);
+  assert.deepEqual(await allSources(),kategoriSources,"a kategori moves no money");
+  const [[gayungAfter]] = await testPool.query("SELECT stock, stock_value, unit_cost FROM stock_supply_items WHERE id=?",[gayungId]);
+  assert.deepEqual(gayungAfter,gayungBefore,"a kategori moves no stock");
+  assert.equal((await supply.listNotas({category:"Peralatan",search:"Toko Kategori"})).total,2);
+  assert.equal((await supply.listNotas({category:"Perlengkapan",search:"Toko Kategori"})).total,0);
+  const kategoriLogs = async () => (await testPool.query("SELECT item_name, old_data, new_data FROM history_stock_supply_purchase_item_logs WHERE purchase_id=? AND action='edit' ORDER BY id",[kategoriSupply.id]))[0].map(row=>[row.item_name,...[row.old_data,row.new_data].map(data=>(typeof data==="string"?JSON.parse(data):data)).map(data=>data.category??data.nota.date)]);
+  assert.deepEqual(await kategoriLogs(),[["Gayung Kategori","Perlengkapan","Peralatan"],["Kabel Kategori","Operasional","Promosi"]]);
+  // The same kategori again changes (and logs) nothing; with a tanggal both change.
+  await belanja.correctNota("supply",kategoriSupply.id,{date:"2026-12-06",categories:[{id:gayungLine.id,category:"Peralatan"},{id:kabelLine.id,category:"Operasional"}]},1);
+  assert.deepEqual(await kategoriOf("2026-12-06"),[600,18000,0,0,20000]);
+  assert.deepEqual((await kategoriLogs()).slice(2),[[`Nota #${kategoriSupply.id}`,"2026-12-05","2026-12-06"],["Kabel Kategori","Promosi","Operasional"]]);
+  // Only the four kategori Lainnya, and only lines of this nota; a refused one
+  // changes nothing, the tanggal sent with it neither.
+  const [laterLine] = await linesOfNota(kategoriLater.id);
+  const rawLine = (await testPool.query("SELECT id FROM history_stock_raw_purchase_items WHERE purchase_id=?",[kategoriRaw.id]))[0][0];
+  for (const [kind,id,categories] of [
+    ["supply",kategoriSupply.id,[{id:gayungLine.id,category:"Bahan Baku"}]],
+    ["supply",kategoriSupply.id,[{id:gayungLine.id,category:""}]],
+    ["supply",kategoriSupply.id,"Promosi"],
+    ["supply",kategoriSupply.id,[]],
+    ["supply",kategoriSupply.id,[{id:gayungLine.id,category:"Promosi"},{id:laterLine.id,category:"Promosi"}]],
+  ]) await assert.rejects(belanja.correctNota(kind,id,{categories},1),error=>error.status===400);
+  await assert.rejects(belanja.correctNota("supply",kategoriSupply.id,{date:"2026-12-09",categories:[{id:laterLine.id,category:"Promosi"}]},1),error=>error.status===400);
+  assert.deepEqual([await kategoriOf("2026-12-06"),await kategoriOf("2026-12-07"),await kategoriOf("2026-12-09")],[[600,18000,0,0,20000],[0,9000,0,0,0],[0,0,0,0,0]]);
+  // A nota of bahan baku alone has no kategori to change.
+  const rawAlone = await shopping.save({...kategoriNota,date:"2026-12-08",requestId:crypto.randomUUID(),items:[{stockItemId:first.id,quantity:1,unit:"gr",unitPrice:60}]},1);
+  await assert.rejects(belanja.correctNota("raw",rawAlone.id,{categories:[{id:rawLine.id,category:"Promosi"}]},1),error=>error.status===400);
+  await belanja.removeNota("raw",rawAlone.id,{},1);
+  await belanja.removeNota("raw",kategoriRaw.id,{wholeStruk:true},1);
+  await belanja.removeNota("supply",kategoriLater.id,{},1);
   // Hapus Nota: from a kind's own tab only that nota goes, from Semua the whole
   // struk. Its barang leave the stock, its money returns on its own day, and
   // its photos go; the log keeps what it was.

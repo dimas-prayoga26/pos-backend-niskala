@@ -72,8 +72,18 @@ const normalizeNota = (body, normalizeItem, { requireRequestId = true } = {}) =>
     ...(status === "draft" && { status }),
   };
 };
-// Ubah of a posted nota: only its tanggal, toko, sumber pembayaran and
-// catatan, each kept when it is not sent.
+// The new kategori of barang Lainnya on a posted nota: [{ id: its line, category }].
+const lineCategories = value => {
+  if (!Array.isArray(value) || value.length > 100) throw createError(400, "Kategori barang tidak valid.");
+  return value.map(line => {
+    if (!SUPPLY_CATEGORIES.includes(line?.category)) {
+      throw createError(400, `Kategori harus ${SUPPLY_CATEGORIES.join(", ")}.`);
+    }
+    return { id: number(line.id, 1, 4294967295, 0, "ID item belanja"), category: line.category };
+  });
+};
+// Ubah of a posted nota: only its tanggal, toko, sumber pembayaran, catatan
+// and the kategori of its barang Lainnya, each kept when it is not sent.
 const normalizeNotaPatch = body => {
   const sent = key => body != null && key in body;
   const patch = {
@@ -82,6 +92,7 @@ const normalizeNotaPatch = body => {
       reference(body.suplierId, body.suplierName, "suplierId", "suplierName", "Toko/sumber")),
     ...(sent("paymentSourceId") && { paymentSourceId: number(body.paymentSourceId, 1, 4294967295, 0, "Sumber pembayaran") }),
     ...(sent("note") && { note: body.note ? clean(body.note, 500, "Catatan") : "" }),
+    ...(sent("categories") && body.categories?.length !== 0 && { categories: lineCategories(body.categories) }),
   };
   if (!Object.keys(patch).length) throw createError(400, "Tidak ada yang diubah.");
   return patch;

@@ -18,7 +18,8 @@ const SOURCES = [
     source: "supply",
     logs: "history_stock_supply_purchase_item_logs",
     purchases: "history_stock_supply_purchases",
-    kind: "COALESCE(si.category, 'Operasional')",
+    // Else the kategori saved in the log (a line kept without a barang).
+    kind: "si.category",
     joins: "LEFT JOIN stock_supply_items si ON si.id = l.supply_item_id",
   },
 ];
@@ -98,7 +99,9 @@ const activityLogs = async ({ page, action, search, from, to } = {}) => {
         id: `${row.source}-${row.id}`,
         // A change of the nota itself (tanggal, toko, ...) has no barang, so
         // no kategori.
-        kind: newData?.nota && row.source === "supply" ? "Lainnya" : row.kind,
+        kind: newData?.nota && row.source === "supply"
+          ? "Lainnya"
+          : row.kind || newData?.category || oldData?.category || "Operasional",
         purchaseItemId: row.purchase_item_id,
         purchaseId: row.purchase_id,
         // A deleted nota leaves its toko in the log.
