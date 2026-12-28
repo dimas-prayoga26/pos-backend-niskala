@@ -26,9 +26,9 @@ const fundRoleOf = (sourceName) => {
 };
 
 // The money an order brought in, in cents, and where it goes: { role, cents },
-// null when it brings none into the ledger.
-const incomeOf = (order) => {
-  if (order.order_type === "Crew" || order.order_day < FUND_START) return null;
+// null when it brings none (Konsumsi Crew).
+const moneyOf = (order) => {
+  if (order.order_type === "Crew") return null;
 
   const role = order.order_type !== "Online" && isCash(order.payment_method) ? "cash" : "sales";
   const whole = cents(order.net_total) + cents(order.qris_fee);
@@ -43,6 +43,9 @@ const incomeOf = (order) => {
   }
   return { role, cents: Math.max(received - qrisFee, 0) };
 };
+
+// What of it goes into the ledger, which starts at FUND_START.
+const incomeOf = (order) => (order.order_day < FUND_START ? null : moneyOf(order));
 
 const findOrder = async (connection, orderId) => {
   const [[order]] = await connection.query(
@@ -113,4 +116,4 @@ const syncOrderIncome = async (connection, orderId, { removed = false, userId = 
   return mutations;
 };
 
-module.exports = { FUND_START, fundRoleOf, incomeOf, syncOrderIncome };
+module.exports = { FUND_START, fundRoleOf, incomeOf, isCash, isQr, moneyOf, syncOrderIncome };

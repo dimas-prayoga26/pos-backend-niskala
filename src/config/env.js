@@ -29,6 +29,8 @@ const config = Object.freeze({
         .map((origin) => origin.trim())
         .filter(Boolean),
     accessTokenSecret: process.env.JWT_SECRET,
+    // Where Google Sheets are read from (Gap Rekening); tests point it elsewhere.
+    googleSheetsUrl: process.env.GOOGLE_SHEETS_URL || "https://docs.google.com",
     // Realtime through Pusher Channels when set (else Socket.IO on this server).
     pusher: Object.freeze({
         appId: process.env.PUSHER_APP_ID || "",

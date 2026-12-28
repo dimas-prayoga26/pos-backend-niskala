@@ -1,7 +1,8 @@
 // api_integrations: the outside services the POS calls, set in Pengaturan →
 // API (modules/integrations). One row per service (code), its base URL and
 // its API key (sealed by shared/utils/secretBox, never sent to a browser).
-// For now: loyalty (system-loyalty-niskala, Stamp Card). The first time, a
+// loyalty (system-loyalty-niskala, Stamp Card) and claude (Gap Rekening; its
+// base_url is the Google Sheet it compares with). The first time, a
 // loyalty set in .env (LOYALTY_API_URL / LOYALTY_API_TOKEN) is moved in;
 // from then on the row decides.
 const config = require("../../../config/env");

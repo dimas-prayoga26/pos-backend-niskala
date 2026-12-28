@@ -10,9 +10,11 @@ const {
   openTestPool,
   startServer,
 } = require("../helpers/testServer");
+const { KEY: CLAUDE_KEY, SHEET_LINK, startFakeClaude } = require("../helpers/fakeClaude");
 
 const DATABASE = "pos_regression_test";
 const PORT = 18741;
+const CLAUDE_PORT = 18742;
 const UPLOAD_DIR = path.join(BACKEND_DIR, "uploads", "menu");
 const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -35,6 +37,9 @@ Object.assign(process.env, {
   RATE_LIMIT_API_PER_MINUTE: "30",
   // Konsumsi Crew open all day here (the 12:00 rule: tests/unit/crewOrder).
   CREW_MEAL_START_HOUR: "0",
+  // Claude and Google Sheets are played by tests/helpers/fakeClaude.
+  ANTHROPIC_BASE_URL: `http://127.0.0.1:${CLAUDE_PORT}`,
+  GOOGLE_SHEETS_URL: `http://127.0.0.1:${CLAUDE_PORT}`,
 });
 
 // A Buang as multipart: its fields and photos (bukti foto).
@@ -3224,6 +3229,335 @@ describe("regressions", () => {
     assert.equal((await request("GET", "/api/payment-source/spending?from=2026-12-01", { as: "cashier" })).status, 403);
     // Later tests list drafts: this one goes.
     assert.equal((await request("DELETE", `/api/shopping/purchases/${draft.body.data.id}`, { as: "admin" })).status, 200);
+  });
+
+  it("matches pemasukan and pengeluaran per rekening and month for Gap Rekening, with the real figures typed by an admin", async () => {
+    const GAP = "/api/payment-source/gap";
+    const [kasir, rekening, niskala] = (await request("GET", "/api/payment-source", { as: "admin" })).body.data;
+    const balances = async () =>
+      (await request("GET", "/api/payment-source", { as: "admin" })).body.data.map((row) => row.balance);
+    const monthOf = (body, source, month) =>
+      body.data.sources.find((row) => row.id === source.id).months.find((row) => row.month === month);
+    const saldoBefore = await balances();
+
+    // February and March 2026: nothing else in these tests is dated there.
+    const orders = [
+      ["2026-02-03 10:00:00", "Offline", "Tunai", 0, 50000, null],
+      ["2026-02-04 10:00:00", "Offline", "QRIS", 1400, 198600, null],
+      // A platform's order, saved as QRIS like the old ones: its payout.
+      ["2026-02-05 10:00:00", "Online", "QRIS", 0, 60000, "ShopeeFood"],
+      ["2026-02-06 10:00:00", "Crew", "Tunai", 0, 30000, null],
+      ["2026-03-01 10:00:00", "Offline", "QRIS", 0, 40000, null],
+    ];
+    const orderIds = [];
+    for (const [date, type, method, fee, net, platform] of orders) {
+      const [inserted] = await db.query(
+        `INSERT INTO orders (order_code, customer_name, order_type, order_status, order_date, subtotal, qris_fee, net_total, payment_method)
+         VALUES (?, 'Uji Gap', ?, 'Completed', ?, ?, ?, ?, ?)`,
+        [`GAP-${orderIds.length}`, type, date, fee + net, fee, net, method]
+      );
+      orderIds.push(inserted.insertId);
+      if (platform) {
+        await db.query("INSERT INTO order_platforms (order_id, platform_name, platform_fee) VALUES (?, ?, 0)", [inserted.insertId, platform]);
+      }
+    }
+    const buy = (path, requestId, date, paymentSourceId, items, extra = {}) =>
+      request("POST", path, {
+        as: "admin",
+        body: { requestId, date, suplierName: "Toko Gap", paymentSourceId, items, ...extra },
+      });
+    const raw = await buy("/api/shopping/purchases", "gap-rekening-0001", "2026-02-10", rekening.id, [
+      { itemName: "Gula Gap", quantity: 1000, unit: "gr", unitPrice: 100 },
+    ]);
+    const supply = await buy("/api/shopping/supply-purchases", "gap-rekening-0002", "2026-02-11", rekening.id, [
+      { itemName: "Lap Gap", category: "Perlengkapan", quantity: 1, unit: "pcs", unitPrice: 20000 },
+      { itemName: "Listrik Gap", category: "Operasional", quantity: 1, unit: "pcs", unitPrice: 30000 },
+    ]);
+    const draft = await buy("/api/shopping/purchases", "gap-rekening-0003", "2026-02-12", rekening.id, [
+      { itemName: "Gula Gap", quantity: 1000, unit: "gr", unitPrice: 15 },
+    ], { status: "draft" });
+    assert.deepEqual([raw.status, supply.status, draft.status], [201, 201, 201]);
+    // One taken over from the sheet: its rekening is only text.
+    await db.query(
+      "UPDATE history_stock_raw_purchases SET payment_source_id = NULL, payment_method = 'Rekening Penjualan' WHERE id = ?",
+      [raw.body.data.id]
+    );
+
+    const report = await request("GET", GAP, { as: "admin" });
+    assert.equal(report.status, 200, JSON.stringify(report.body));
+    // The saldo runs on from the months before.
+    const opening = monthOf(report.body, rekening, "2026-01")?.expectedBalance || 0;
+    const february = monthOf(report.body, rekening, "2026-02");
+    assert.deepEqual(
+      february.income.filter((line) => line.counted).map((line) => [line.key, line.label, line.counted, line.actual]),
+      [["qris", "QRIS", 198600, null], ["shopeefood", "ShopeeFood", 60000, null]]
+    );
+    assert.deepEqual(february.spending, [
+      { label: "Bahan Baku", amount: 100000 },
+      { label: "Perlengkapan", amount: 20000 },
+      { label: "Operasional", amount: 30000 },
+    ]);
+    assert.deepEqual(
+      [february.incomeTotal, february.spendingTotal, february.gap, february.expectedBalance, february.actualBalance, february.difference],
+      [258600, 150000, 108600, opening + 108600, null, null]
+    );
+    // The gap runs on into the next month; Konsumsi Crew brings nothing.
+    assert.deepEqual([monthOf(report.body, rekening, "2026-03").gap, monthOf(report.body, rekening, "2026-03").expectedBalance], [40000, opening + 148600]);
+    assert.equal(monthOf(report.body, kasir, "2026-02").incomeTotal, 50000);
+
+    // What was really received counts instead; the real saldo shows the selisih.
+    const save = (body, { month = "2026-02", as = "admin", id = rekening.id } = {}) =>
+      request("PUT", `/api/payment-source/${id}/gap/${month}`, { as, body });
+    const typed = await save({ income: { shopeefood: 45000 }, balance: opening + 90000 });
+    assert.equal(typed.status, 200, JSON.stringify(typed.body));
+    const matched = monthOf(typed.body, rekening, "2026-02");
+    assert.deepEqual(
+      [matched.incomeCounted, matched.incomeTotal, matched.gap, matched.actualBalance, matched.difference, matched.updatedBy !== ""],
+      [258600, 243600, 93600, opening + 90000, -3600, true]
+    );
+    assert.equal(monthOf(typed.body, rekening, "2026-03").expectedBalance, opening + 133600);
+    // 0 is a figure (nothing arrived), null empties it; the rest stays.
+    assert.equal(monthOf((await save({ income: { shopeefood: 0 } })).body, rekening, "2026-02").incomeTotal, 198600);
+    const cleared = monthOf((await save({ income: { shopeefood: null } })).body, rekening, "2026-02");
+    assert.deepEqual([cleared.incomeTotal, cleared.actualBalance], [258600, opening + 90000]);
+    // A rekening without sales takes its uang masuk by hand.
+    assert.equal(monthOf((await save({ income: { manual: 5000 } }, { id: niskala.id })).body, niskala, "2026-02").gap, 5000);
+
+    const refused = [
+      [await request("GET", GAP, { as: "cashier" }), 403],
+      [await save({ balance: 1 }, { as: "cashier" }), 403],
+      [await save({ balance: -1 }), 400],
+      [await save({ balance: "banyak" }), 400],
+      [await save({ income: { bukanchannel: 1 } }), 400],
+      [await save({ income: { qris: 5, bukanchannel: 1 } }), 400],
+      [await save({}), 400],
+      [await save({ balance: 1 }, { month: "2026-13" }), 400],
+      [await save({ balance: 1 }, { month: "2999-01" }), 400],
+      [await save({ balance: 1 }, { id: 999999 }), 404],
+    ];
+    assert.deepEqual(refused.map(([res]) => res.status), refused.map(([, status]) => status));
+    const [[{ rows: kept }]] = await db.query("SELECT COUNT(*) AS `rows` FROM payment_source_actuals");
+    assert.equal(kept, 2);
+
+    // Only a report: typing real figures moves no saldo (only the two posted notas did).
+    const saldoAfter = await balances();
+    assert.deepEqual(saldoAfter.map((value, index) => value - saldoBefore[index]), saldoBefore.map((_, index) => (index === 1 ? -150000 : 0)));
+
+    await db.query("DELETE FROM payment_source_actuals");
+    await db.query("DELETE FROM order_platforms WHERE order_id IN (?)", [orderIds]);
+    await db.query("DELETE FROM orders WHERE id IN (?)", [orderIds]);
+    assert.equal((await request("DELETE", `/api/shopping/purchases/${draft.body.data.id}`, { as: "admin" })).status, 200);
+  });
+
+  it("puts the figures of the Google Sheet next to the POS with Claude, and says why they differ without changing anything", async () => {
+    const GAP = "/api/payment-source/gap";
+    const fake = await startFakeClaude(CLAUDE_PORT);
+    const orderIds = [];
+    const notas = [];
+    try {
+      const [kasir, rekening, niskala] = (await request("GET", "/api/payment-source", { as: "admin" })).body.data;
+      const monthOf = (body, source, month = "2026-06") =>
+        body.data.sources.find((row) => row.id === source.id).months.find((row) => row.month === month);
+      const post = (options = {}) => request("POST", `${GAP}/match`, { as: "admin", ...options });
+      const why = (month = "2026-06", as = "admin") => request("GET", `${GAP}/reasons/${month}`, { as });
+      // Until the run is over, as the page does.
+      const finished = async () => {
+        for (let tries = 0; tries < 100; tries += 1) {
+          const { body } = await request("GET", GAP, { as: "admin" });
+          if (body.data.match.status !== "running") return body;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        throw new Error("The run did not finish.");
+      };
+
+      for (const [date, method, net] of [["2026-06-03", "Tunai", 50000], ["2026-06-04", "QRIS", 198600]]) {
+        const [inserted] = await db.query(
+          `INSERT INTO orders (order_code, customer_name, order_type, order_status, order_date, subtotal, net_total, payment_method)
+           VALUES (?, 'Uji Sheet', 'Offline', 'Completed', ?, ?, ?, ?)`,
+          [`SHEET-${orderIds.length}`, `${date} 10:00:00`, net, net, method]
+        );
+        orderIds.push(inserted.insertId);
+      }
+      const buy = async (path, requestId, date, paymentSourceId, items) => {
+        const nota = await request("POST", path, {
+          as: "admin",
+          body: { requestId, date, suplierName: "Toko Sheet", paymentSourceId, items },
+        });
+        assert.equal(nota.status, 201, JSON.stringify(nota.body));
+        notas.push([path, nota.body.data.id]);
+      };
+      await buy("/api/shopping/purchases", "sheet-claude-0001", "2026-06-10", rekening.id, [
+        { itemName: "Espresso Sheet", quantity: 1000, unit: "gr", unitPrice: 100 },
+      ]);
+      await buy("/api/shopping/supply-purchases", "sheet-claude-0002", "2026-06-11", kasir.id, [
+        { itemName: "Listrik Sheet", category: "Operasional", quantity: 1, unit: "pcs", unitPrice: 30000 },
+        { itemName: "Gaji Budi", category: "Operasional", quantity: 1, unit: "pcs", unitPrice: 70000 },
+      ]);
+
+      // Not set up yet: said, and nothing starts. Cashiers can't at all.
+      const unset = await post();
+      assert.equal(unset.status, 400);
+      assert.match(unset.body.message, /Pengaturan → API/);
+      assert.equal((await request("GET", GAP, { as: "admin" })).body.data.match.isReady, false);
+      assert.equal((await post({ as: "cashier" })).status, 403);
+      assert.equal((await why("2026-06", "cashier")).status, 403);
+      assert.equal((await why()).status, 400);
+
+      const integration = (body, path = "") =>
+        request(path ? "POST" : "PUT", `/api/integrations/claude${path}`, { as: "admin", body });
+      assert.equal((await integration({ baseUrl: "https://evil.test/sheet", apiKey: CLAUDE_KEY })).status, 400);
+      const saved = await integration({ baseUrl: SHEET_LINK, apiKey: CLAUDE_KEY, isActive: true });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      assert.ok(!JSON.stringify(saved.body).includes(CLAUDE_KEY));
+
+      fake.state.tabs = {
+        600: { name: "SUMMARY", csv: [
+          ",PENGELUARAN REK CAFE JUNI,,,PENDAPATAN NISKALA COFFEE JUNI,,,PENGELUARAN TUNAI JUNI,",
+          ",Keterangan,Jumlah,,Keterangan,Jumlah,,Keterangan,Jumlah",
+          ',Bahan," Rp 120,000 ",,Tunai," Rp 50,000 ",,Bahan, Rp - ',
+          ',Operasional," Rp 30,000 ",,QR," Rp 190,000 ",,Lain-lain, Rp - ',
+          ',Total,"Rp 150,000",,Total," Rp 240,000 ",,Total, Rp - ',
+          ',tunai asli," Rp 12,500 "',
+        ].join("\n") },
+        601: { name: "JUNI", csv: [
+          ",,REKAP PENGELUARAN",
+          ",NO,TANGGAL,DESKRIPSI,REKENING,,QTY,HARGA",
+          ",,10/6/2026,Shopee",
+          ',,,Espresso Blend 1 Kg,Penjualan,Bahan,1," Rp 120,000 "',
+          ",,11/6/2026,PLN",
+          ',,,Token Listrik,Penjualan,Operasional,1,"Rp30,000"',
+          ",,11/6/2026,Tim",
+          ',,,Gaji Budi,Cash,Operasional,1,"Rp75,000"',
+          ',,,Diskon,Cash,Operasional,1,"-Rp5,000"',
+        ].join("\n") },
+      };
+      assert.deepEqual((await integration({}, "/test")).body.data, { ok: true, message: "Tersambung: Claude dan Google Sheet." });
+      const wrongKey = (await integration({ apiKey: "sk-ant-salah" }, "/test")).body.data;
+      assert.deepEqual([wrongKey.ok, /ditolak/.test(wrongKey.message)], [false, true]);
+      const notShared = (await integration({ baseUrl: SHEET_LINK.replaceAll("600", "999") }, "/test")).body.data;
+      assert.deepEqual([notShared.ok, /akses/.test(notShared.message)], [false, true]);
+
+      // The reasons need the figures of the sheet first.
+      assert.match((await why()).body.message, /Cocokkan dengan AI/);
+
+      // The figures come next to the POS; one that is not in the sheet is left out.
+      let release;
+      const held = new Promise((resolve) => (release = resolve));
+      fake.state.answer = async () => {
+        await held;
+        return {
+          tunaiAsli: 12500,
+          months: [
+            {
+              month: "2026-06",
+              semuaPengeluaran: [
+                { kategori: "Bahan Baku", jumlah: 120000 },
+                { kategori: "Operasional", jumlah: 30000 },
+              ],
+              rekening: [
+                { id: kasir.id, pemasukan: [{ channel: "tunai", jumlah: 50000 }], pengeluaran: [{ kategori: "Operasional", jumlah: 0 }] },
+                {
+                  id: rekening.id,
+                  pemasukan: [{ channel: "qris", jumlah: 190000 }],
+                  pengeluaran: [
+                    { kategori: "Bahan Baku", jumlah: 120000 },
+                    { kategori: "Operasional", jumlah: 30000 },
+                    { kategori: "Peralatan", jumlah: 777777 },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      };
+      const started = await post();
+      assert.equal(started.status, 202, JSON.stringify(started.body));
+      assert.equal(started.body.data.match.status, "running");
+      assert.equal((await post()).status, 409);
+      release();
+      const summary = await finished();
+      assert.deepEqual([summary.data.match.status, summary.data.match.message, summary.data.match.isReady], ["done", "", true]);
+      assert.deepEqual(monthOf(summary, rekening).sheet, {
+        income: { qris: 190000 },
+        spending: { "Bahan Baku": 120000, Operasional: 30000 },
+        incomeTotal: 190000,
+        spendingTotal: 150000,
+        gap: 40000,
+        isTotalFound: true,
+      });
+      // Over all rekening too, saying whether the sheet has the same totals.
+      assert.deepEqual(summary.data.sheet, {
+        cash: 12500,
+        months: {
+          "2026-06": { spending: { "Bahan Baku": 120000, Operasional: 30000 }, isTotalFound: true, isIncomeFound: true },
+        },
+      });
+      assert.equal(monthOf(summary, niskala).sheet, null);
+      const [asked] = fake.state.requests;
+      assert.equal(asked.model, "claude-opus-5-6");
+      assert.equal(asked.output_config.format.type, "json_schema");
+      assert.match(asked.messages[0].content, /Rp 190,000/);
+
+      // Kenapa?: from the orders, the notas and the sheet itself; Claude is not
+      // asked and nothing is changed.
+      const [[stateBefore]] = await db.query("SELECT (SELECT SUM(balance) FROM meta_data_payment_source) AS saldo, (SELECT COUNT(*) FROM payment_source_actuals) AS typed, (SELECT SUM(total) FROM history_stock_raw_purchases) AS nota");
+      const reasons = await why();
+      assert.equal(reasons.status, 200, JSON.stringify(reasons.body));
+      const { data } = reasons.body;
+      assert.equal(fake.state.requests.length, 1);
+      assert.deepEqual([data.isReadable, data.isChanged], [true, false]);
+      const link = (gid, range) => `https://docs.google.com/spreadsheets/d/lembarUjiGapRekening12345/edit?gid=${gid}#gid=${gid}&range=${range}`;
+      assert.deepEqual(
+        data.income.map((line) => [line.key, line.pos, line.sheet, line.orders, line.swapped, line.url]),
+        [["tunai", 50000, 50000, 1, null, link(600, "F3")], ["qris", 198600, 190000, 1, null, link(600, "F4")]]
+      );
+      assert.deepEqual(
+        data.spending.differences.map((row) => [row.kind, row.sheet.map((item) => item.line), row.pos.map((item) => item.name), row.url]),
+        [["source", [6], ["Listrik Sheet"], link(601, "A6:I6")], ["amount", [4], ["Espresso Sheet"], link(601, "A4:I4")]]
+      );
+      assert.deepEqual(data.spending.differences[0].effect, [
+        { sourceId: rekening.id, category: "Operasional", amount: -30000 },
+        { sourceId: kasir.id, category: "Operasional", amount: 30000 },
+      ]);
+      // The kasir's Operasional is in the tab, but SUMMARY calls it Lain-lain and counts none.
+      assert.deepEqual(
+        data.spending.uncounted.map(({ sourceId, category, labels, tab, summary: counted, cell, rows }) => [sourceId, category, labels, tab, counted, cell, rows.length]),
+        [[kasir.id, "Operasional", { summary: "Lain-lain", tab: "Operasional" }, 70000, 0, "I4", 2]]
+      );
+      // The biggest belanja of each rekening, of the sheet and of the POS, for whichever gap is a minus.
+      for (const list of [data.biggest.sheet, data.biggest.pos]) {
+        assert.deepEqual([...new Set(list.map((item) => item.sourceId))].sort(), [kasir.id, rekening.id].sort());
+        for (const id of [kasir.id, rekening.id]) {
+          const amounts = list.filter((item) => item.sourceId === id).map((item) => item.amount);
+          assert.deepEqual(amounts, [...amounts].sort((a, b) => b - a));
+        }
+      }
+      const [first] = data.biggest.sheet;
+      assert.equal(first.url, link(601, `A${first.line}:I${first.line}`));
+      assert.ok(!JSON.stringify([fake.state.requests, data]).includes("Budi"), "names of wages stay here");
+      const [[stateAfter]] = await db.query("SELECT (SELECT SUM(balance) FROM meta_data_payment_source) AS saldo, (SELECT COUNT(*) FROM payment_source_actuals) AS typed, (SELECT SUM(total) FROM history_stock_raw_purchases) AS nota");
+      assert.deepEqual(stateAfter, stateBefore);
+      assert.equal((await why("2026-13")).status, 400);
+      assert.equal((await why("2026-03")).status, 400);
+
+      // Without an answer the last result stays, and the reason is said.
+      fake.state.answer = () => ({ stopReason: "max_tokens" });
+      assert.equal((await post()).status, 202);
+      const failed = await finished();
+      assert.equal(failed.data.match.status, "failed");
+      assert.match(failed.data.match.message, /Coba lagi/);
+      assert.equal(monthOf(failed, rekening).sheet.incomeTotal, 190000);
+    } finally {
+      await fake.stop();
+      await db.query("DELETE FROM payment_source_actuals");
+      await db.query("DELETE FROM payment_gap_matches");
+      await db.query("DELETE FROM api_integrations WHERE code = 'claude'");
+      if (orderIds.length) await db.query("DELETE FROM orders WHERE id IN (?)", [orderIds]);
+      for (const [path, id] of notas) {
+        const kind = path.includes("supply") ? "supply" : "raw";
+        assert.equal((await request("DELETE", `/api/shopping/belanja-notas/${kind}/${id}`, { as: "admin" })).status, 200);
+      }
+    }
   });
 
   it("keeps the merk of each purchase line, new or chosen, for bahan baku and lainnya", async () => {

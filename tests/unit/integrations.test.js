@@ -82,7 +82,8 @@ describe("API Management: loyalty", () => {
   it("never shows the key, only its last 4 characters", async () => {
     rows.set("loyalty", loyaltyRow());
 
-    const [view] = await integrations.list();
+    const [view, claude] = await integrations.list();
+    assert.deepEqual([claude.code, claude.hasKey, claude.isActive], ["claude", false, false]);
 
     assert.deepEqual(
       { ...view, updatedAt: undefined },
@@ -166,6 +167,39 @@ describe("API Management: loyalty", () => {
 
     rows.clear();
     assert.equal((await integrations.test("loyalty", { baseUrl: "https://typed.test" })).ok, false);
+  });
+});
+
+describe("API Management: claude", () => {
+  const SHEET = "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz01234/edit?gid=600#gid=600";
+
+  beforeEach(() => {
+    rows = new Map();
+  });
+
+  it("keeps a key and the link of a Google Sheet, and is ready with both", async () => {
+    assert.equal(await integrations.claudeConnection(), null);
+    await assert.rejects(integrations.update("claude", { baseUrl: "", apiKey: "k" }), /Link Google Sheet wajib/);
+    await assert.rejects(integrations.update("claude", { baseUrl: "https://sheet.test", apiKey: "k" }), /docs\.google\.com/);
+
+    const saved = await integrations.update("claude", { baseUrl: SHEET, apiKey: "sk-ant-9876", isActive: true }, 7);
+    assert.deepEqual([saved.name, saved.baseUrl, saved.keyHint], ["Claude (Gap Rekening)", SHEET, "9876"]);
+    assert.deepEqual(await integrations.claudeConnection(), { apiKey: "sk-ant-9876", sheetLink: SHEET });
+
+    await integrations.update("claude", { baseUrl: SHEET, isActive: false }, 7);
+    assert.equal(await integrations.claudeConnection(), null);
+  });
+
+  it("tests the key and the sheet", async () => {
+    const calls = [];
+    const checkKey = async (key) => calls.push(key);
+    const readTab = async (id, gid) => calls.push([id, gid]);
+    assert.equal((await integrations.test("claude", { baseUrl: SHEET }, { checkKey, readTab })).ok, false);
+    assert.deepEqual(await integrations.test("claude", { baseUrl: SHEET, apiKey: "sk" }, { checkKey, readTab }), {
+      ok: true,
+      message: "Tersambung: Claude dan Google Sheet.",
+    });
+    assert.deepEqual(calls, ["sk", ["1AbCdEfGhIjKlMnOpQrStUvWxYz01234", "600"]]);
   });
 });
 
