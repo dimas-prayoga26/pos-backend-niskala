@@ -1,14 +1,23 @@
 // Pengaturan → API (API Management): the outside services the POS calls and
-// their keys. For now the loyalty app (Stamp Card): without a key, or
-// switched off, the POS has no loyalty at all (no stamp card, no Hadiah
-// Stamp Card, no stamp or Tukar at the cashier).
+// their keys.
+// - loyalty (Stamp Card): without a key, or switched off, the POS has no
+//   loyalty at all (no stamp card, no Hadiah Stamp Card, no stamp or Tukar at
+//   the cashier).
+// - claude: Cocokkan dengan AI in Dashboard → Gap Rekening. Its base_url is
+//   the link of the Google Sheet to compare with; Claude's own URL is fixed.
 const createHttpError = require("http-errors");
+const claude = require("../../infrastructure/claude/claudeClient");
+const googleSheet = require("../../infrastructure/googleSheets/googleSheet");
 const config = require("../../config/env");
 const logger = require("../../shared/logger");
 const { open, seal } = require("../../shared/utils/secretBox");
 const repository = require("./integration.repository");
 
 const LOYALTY = "loyalty";
+const CLAUDE = "claude";
+// In the order the page shows them.
+const NAMES = { [LOYALTY]: "Loyalty (Stamp Card)", [CLAUDE]: "Claude (Gap Rekening)" };
+const CLAUDE_URL_LABEL = "Link Google Sheet";
 const CACHE_MS = 30 * 1000;
 const MAX_URL_LENGTH = 255;
 const MAX_KEY_LENGTH = 500;
@@ -46,10 +55,18 @@ const isLoyaltyEnabled = async () => {
   return Boolean(apiUrl && apiToken);
 };
 
+// { apiKey, sheetLink }, or null when off or not filled in.
+const claudeConnection = async () => {
+  const row = await repository.findByCode(CLAUDE);
+  if (!row?.is_active || !row.base_url || !row.api_key_sealed) return null;
+  const apiKey = open(row.api_key_sealed);
+  return apiKey ? { apiKey, sheetLink: row.base_url } : null;
+};
+
 // What the page shows: never the key itself, only its last 4 characters.
-const toView = (row) => ({
-  code: LOYALTY,
-  name: "Loyalty (Stamp Card)",
+const toView = (code, row) => ({
+  code,
+  name: NAMES[code],
   baseUrl: row?.base_url || "",
   hasKey: Boolean(row?.api_key_sealed),
   keyHint: row?.api_key_sealed ? row.api_key_hint || "" : "",
@@ -59,16 +76,23 @@ const toView = (row) => ({
   updatedAt: row?.updated_at || null,
 });
 
-const list = async () => [toView(await repository.findByCode(LOYALTY))];
+const list = () =>
+  Promise.all(Object.keys(NAMES).map(async (code) => toView(code, await repository.findByCode(code))));
 
 const assertCode = (code) => {
-  if (code !== LOYALTY) throw createHttpError(404, "Integrasi tidak ditemukan.");
+  if (!Object.hasOwn(NAMES, code)) throw createHttpError(404, "Integrasi tidak ditemukan.");
 };
 
-// https://... without trailing slashes.
-const normalizeUrl = (value) => {
+// https://... without trailing slashes; for claude the link of a Google Sheet.
+const normalizeUrl = (code, value) => {
   const url = String(value ?? "").trim().replace(/\/+$/, "");
   if (!url) return "";
+  if (code === CLAUDE) {
+    if (url.length > MAX_URL_LENGTH || !googleSheet.parseLink(url)) {
+      throw createHttpError(400, `${CLAUDE_URL_LABEL} harus diawali https://docs.google.com/spreadsheets/.`);
+    }
+    return url;
+  }
   if (url.length > MAX_URL_LENGTH || !/^https?:\/\/[^\s/]+/i.test(url)) {
     throw createHttpError(400, "URL API harus diawali http:// atau https://.");
   }
@@ -86,14 +110,16 @@ const normalizeKey = (value) => {
 
 const update = async (code, { baseUrl, apiKey, isActive }, userId) => {
   assertCode(code);
-  const url = normalizeUrl(baseUrl);
+  const url = normalizeUrl(code, baseUrl);
   const key = normalizeKey(apiKey);
   const active = isActive !== false;
-  const saved = await repository.findByCode(LOYALTY);
-  if (active && key !== null && !url) throw createHttpError(400, "URL API wajib diisi.");
+  const saved = await repository.findByCode(code);
+  if (active && key !== null && !url) {
+    throw createHttpError(400, `${code === CLAUDE ? CLAUDE_URL_LABEL : "URL API"} wajib diisi.`);
+  }
   if (active && key === undefined && !saved?.api_key_sealed) throw createHttpError(400, "API key wajib diisi.");
 
-  await repository.upsert(LOYALTY, {
+  await repository.upsert(code, {
     baseUrl: url,
     apiKeySealed: key === undefined ? undefined : key === null ? null : seal(key),
     apiKeyHint: key ? key.slice(-4) : null,
@@ -101,17 +127,31 @@ const update = async (code, { baseUrl, apiKey, isActive }, userId) => {
     updatedBy: userId,
   });
   forgetCache();
-  return toView(await repository.findByCode(LOYALTY));
+  return toView(code, await repository.findByCode(code));
 };
 
 // Tes koneksi: the values typed (a key left empty: the saved one) against
-// the loyalty app's GET /program. { ok, message }.
-const test = async (code, { baseUrl, apiKey } = {}, { request } = {}) => {
+// the loyalty app's GET /program. { ok, message }. claude: whether the key works
+// (free of charge) and the sheet can be read.
+const test = async (code, { baseUrl, apiKey } = {}, { request, checkKey, readTab } = {}) => {
   assertCode(code);
-  const saved = await repository.findByCode(LOYALTY);
-  const apiUrl = normalizeUrl(baseUrl ?? saved?.base_url);
+  const saved = await repository.findByCode(code);
+  const apiUrl = normalizeUrl(code, baseUrl ?? saved?.base_url);
   const apiToken = normalizeKey(apiKey) || (saved?.api_key_sealed ? open(saved.api_key_sealed) : "");
-  if (!apiUrl || !apiToken) return { ok: false, message: "Isi URL API dan API key dulu." };
+  if (!apiUrl || !apiToken) {
+    return { ok: false, message: `Isi ${code === CLAUDE ? CLAUDE_URL_LABEL : "URL API"} dan API key dulu.` };
+  }
+
+  if (code === CLAUDE) {
+    try {
+      const { id, gid } = googleSheet.parseLink(apiUrl);
+      await (checkKey || claude.checkKey)(apiToken);
+      await (readTab || googleSheet.readTab)(id, gid);
+      return { ok: true, message: "Tersambung: Claude dan Google Sheet." };
+    } catch (error) {
+      return { ok: false, message: error.message };
+    }
+  }
 
   const client = require("../loyalty/loyalty.client");
   try {
@@ -124,4 +164,4 @@ const test = async (code, { baseUrl, apiKey } = {}, { request } = {}) => {
   }
 };
 
-module.exports = { forgetCache, isLoyaltyEnabled, list, loyaltyConnection, test, update };
+module.exports = { claudeConnection, forgetCache, isLoyaltyEnabled, list, loyaltyConnection, test, update };

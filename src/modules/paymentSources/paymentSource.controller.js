@@ -1,5 +1,8 @@
 const { emitRealtimeEvent } = require("../../infrastructure/realtime/socket");
 const asyncHandler = require("../../shared/http/asyncHandler");
+const PaymentGap = require("./paymentSource.gap");
+const PaymentMatch = require("./paymentSource.match");
+const PaymentReasons = require("./paymentSource.reasons");
 const PaymentSource = require("./paymentSource.service");
 
 // Balances change with purchases too, so clients refresh them on shopping:changed.
@@ -13,6 +16,30 @@ const getPaymentSources = asyncHandler(async (req, res) => {
 // Belanja per source from ?from=YYYY-MM-DD (Dana Keluar, admins).
 const getPaymentSourceSpending = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await PaymentSource.spending({ from: req.query.from }) });
+});
+
+// Dashboard → Gap Rekening: pemasukan, pengeluaran and gap per source and month,
+// next to what the Google Sheet says once Claude read it.
+const getPaymentSourceGap = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await PaymentMatch.report() });
+});
+
+// The real uang masuk and saldo of one source in one month (YYYY-MM).
+const updatePaymentSourceActuals = asyncHandler(async (req, res) => {
+  await PaymentGap.saveActuals(req.params.id, req.params.month, req.body, req.user?.id);
+  notify("payment-source-actuals");
+  res.json({ success: true, data: await PaymentMatch.report() });
+});
+
+// Cocokkan dengan AI: goes on after the answer; the report says how far it is.
+const startPaymentSourceMatch = asyncHandler(async (req, res) => {
+  await PaymentMatch.start(req.user?.id);
+  res.status(202).json({ success: true, data: await PaymentMatch.report() });
+});
+
+// Kenapa?: why a month (YYYY-MM) is not what the sheet says, with links to it.
+const getPaymentSourceGapReasons = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await PaymentReasons.forMonth(req.params.month) });
 });
 
 const addPaymentSource = asyncHandler(async (req, res) => {
@@ -45,8 +72,12 @@ const addPaymentSourceMutation = asyncHandler(async (req, res) => {
 module.exports = {
   addPaymentSource,
   addPaymentSourceMutation,
+  getPaymentSourceGap,
+  getPaymentSourceGapReasons,
   getPaymentSourceMutations,
   getPaymentSourceSpending,
   getPaymentSources,
+  startPaymentSourceMatch,
   updatePaymentSource,
+  updatePaymentSourceActuals,
 };

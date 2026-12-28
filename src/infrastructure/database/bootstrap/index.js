@@ -25,6 +25,7 @@ const {
 } = require("./seedData");
 const { refreshMenuCosts } = require("../../../modules/menu/menu.costs");
 const { ensureNotaSchema } = require("./notaSchema");
+const { ensurePaymentActualsSchema } = require("./paymentActualsSchema");
 const { ensurePaymentSourcesSchema } = require("./paymentSourcesSchema");
 const { ensureSemiItemsSchema } = require("./semiItemsSchema");
 const { dropRecipeIngredientFlag } = require("./recipeIngredientSchema");
@@ -691,6 +692,7 @@ const bootstrapDatabase = async () => {
   await connectDB();
   await ensureShoppingSchema(pool);
   await ensurePaymentSourcesSchema(pool);
+  await ensurePaymentActualsSchema(pool);
   await ensureSupplySchema(pool);
   await ensureNotaSchema(pool);
   await ensureMerkSchema(pool);

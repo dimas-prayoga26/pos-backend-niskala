@@ -17,6 +17,8 @@ src/
 │   ├── database/
 │   │   ├── pool.js            Pool mysql2 + withTransaction()
 │   │   └── bootstrap/         Manajemen skema saat startup (lihat bawah)
+│   ├── claude/claudeClient.js Claude API (key dari Pengaturan → API)
+│   ├── googleSheets/          Membaca Google Sheet lewat link (hanya baca)
 │   └── realtime/socket.js     Socket.IO + emitRealtimeEvent()
 ├── shared/
 │   ├── http/asyncHandler.js   Meneruskan error async ke error handler
@@ -88,6 +90,7 @@ Isi `config/database.js` lama sudah dipecah tanpa mengubah urutan statement:
 | `bootstrap/orderCodes.js` | Backfill kode `YYMM-NNNN` |
 | `bootstrap/shoppingSchema.js` | Tabel belanja, bukti nota, dan supplier |
 | `bootstrap/paymentSourcesSchema.js` | Sumber pembayaran dan mutasi saldonya (seed sekali) |
+| `bootstrap/paymentActualsSchema.js` | Uang masuk dan saldo asli per rekening dan bulan, dan hasil Cocokkan dengan AI (Gap Rekening) |
 | `bootstrap/supplySchema.js` | Barang "Lainnya" dan belanjanya (tabel `stock_supply_*`) |
 | `bootstrap/notaSchema.js` | Footer nota (ongkir, diskon, PPN), status draft/posted, `cost_total` per baris |
 | `bootstrap/helpers.js` | `runSafeMigration`, `tableExists`, `getColumnNames` |

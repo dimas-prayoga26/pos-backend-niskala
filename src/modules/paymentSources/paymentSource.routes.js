@@ -5,19 +5,28 @@ const { requireNumericId } = require("../../shared/middleware/validateParams");
 const {
   addPaymentSource,
   addPaymentSourceMutation,
+  getPaymentSourceGap,
+  getPaymentSourceGapReasons,
   getPaymentSourceMutations,
   getPaymentSourceSpending,
   getPaymentSources,
+  startPaymentSourceMatch,
   updatePaymentSource,
+  updatePaymentSourceActuals,
 } = require("./paymentSource.controller");
 
 const router = express.Router();
-// Balances are finance data: Metrik, Pengeluaran and Pengaturan, admins only.
+// Balances are finance data: Metrik, Pengeluaran, Gap Rekening and Pengaturan,
+// admins only.
 const adminOnly = requireRole("admin", "Hanya admin yang bisa mengelola sumber pembayaran.");
 
 router.use(authenticate, adminOnly);
 router.get("/", getPaymentSources);
 router.get("/spending", getPaymentSourceSpending);
+router.get("/gap", getPaymentSourceGap);
+router.get("/gap/reasons/:month", getPaymentSourceGapReasons);
+router.post("/gap/match", startPaymentSourceMatch);
+router.put("/:id/gap/:month", requireNumericId(), updatePaymentSourceActuals);
 router.post("/", addPaymentSource);
 router.put("/:id", requireNumericId(), updatePaymentSource);
 router.get("/:id/mutations", requireNumericId(), getPaymentSourceMutations);
