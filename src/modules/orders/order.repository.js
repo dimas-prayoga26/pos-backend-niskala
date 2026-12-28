@@ -1,5 +1,4 @@
 const { pool } = require("../../infrastructure/database/pool");
-const { todayKey } = require("../../shared/utils/validate");
 const { qrisFeeOf, roundMoney } = require("./order.fees");
 
 // What the customer paid (or the platform paid out): uang bersih + biaya QRIS.
@@ -308,15 +307,9 @@ const insertOrder = async (
     : "CURRENT_TIMESTAMP";
   const orderDateParams = orderDate ? [orderDate] : [];
   // bills.totalWithTax is what the customer paid (or the platform paid out);
-  // the QRIS fee comes off it into net_total. An order is booked on another
-  // day only when Online, which pays no QRIS fee.
+  // the QRIS fee comes off it into net_total.
   const paid = roundMoney(bills.totalWithTax);
-  const qrisFee = qrisFeeOf({
-    orderType,
-    paymentMethod,
-    amount: paid,
-    dateKey: orderDate ? String(orderDate).slice(0, 10) : todayKey(),
-  });
+  const qrisFee = qrisFeeOf({ orderType, paymentMethod, amount: paid });
   // Catatan now goes on each menu (order_items.note); orders.note only holds
   // the notes of orders made before.
   const [result] = await connection.query(
