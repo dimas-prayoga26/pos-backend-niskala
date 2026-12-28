@@ -102,4 +102,10 @@ const readMonthRows = (rows, sources) => {
   return found;
 };
 
-module.exports = { readMonthRows, readSummaryTables };
+// The cells of these rows of a month's tab, from the first to the last.
+const rangeOf = (rows) => {
+  const lines = rows.map((row) => row.line);
+  return `A${Math.min(...lines)}:I${Math.max(...lines)}`;
+};
+
+module.exports = { rangeOf, readMonthRows, readSummaryTables };

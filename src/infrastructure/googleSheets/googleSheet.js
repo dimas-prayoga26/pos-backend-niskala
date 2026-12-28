@@ -89,18 +89,25 @@ const readTab = async (id, gid) => parseCsv(await download(`${id}/export?format=
 // "OKTOBER" for 2026-10, as the sheet writes it.
 const monthName = (month) => MONTH_NAMES[Number(month.split("-")[1]) - 1];
 
-// { gid, rows } of the tab of a month (YYYY-MM), named as in "OKTOBER" or
-// "OKTOBER 2026".
-const readMonthTab = async (id, month) => {
-  const [year] = month.split("-");
-  const name = monthName(month);
+// Per month (YYYY-MM) its tab, named as in "OKTOBER" or "OKTOBER 2026":
+// { gid, rows }, or null when there is none.
+const readMonthTabs = async (id, months) => {
   const page = await download(`${id}/htmlview`, "text/html");
   const tabs = [...page.matchAll(/name:\s*"([^"]*)",\s*pageUrl:\s*"[^"]*",\s*gid:\s*"(\d+)"/g)];
-  const tab = [`${name} ${year}`, name]
-    .map((wanted) => tabs.find(([, title]) => title.trim().toUpperCase() === wanted))
-    .find(Boolean);
-  if (!tab) throw createHttpError(502, `Tab ${name} tidak ada di Google Sheet.`);
-  return { gid: tab[2], rows: await readTab(id, tab[2]) };
+  return Promise.all(
+    months.map(async (month) => {
+      const name = monthName(month);
+      const tab = [`${name} ${month.split("-")[0]}`, name]
+        .map((wanted) => tabs.find(([, title]) => title.trim().toUpperCase() === wanted))
+        .find(Boolean);
+      return tab ? { gid: tab[2], rows: await readTab(id, tab[2]) } : null;
+    })
+  );
+};
+const readMonthTab = async (id, month) => {
+  const [tab] = await readMonthTabs(id, [month]);
+  if (!tab) throw createHttpError(502, `Tab ${monthName(month)} tidak ada di Google Sheet.`);
+  return tab;
 };
 
-module.exports = { cellName, linkTo, monthName, parseAmount, parseCsv, parseLink, readMonthTab, readTab };
+module.exports = { cellName, linkTo, monthName, parseAmount, parseCsv, parseLink, readMonthTab, readMonthTabs, readTab };
