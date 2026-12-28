@@ -46421,6 +46421,10 @@
       "ran_at": "<now>"
      },
      {
+      "name": "orders_qris_fee_free_limit",
+      "ran_at": "<now>"
+     },
+     {
       "name": "orders_qris_fee_v1",
       "ran_at": "<now>"
      }
@@ -57593,6 +57597,10 @@
      },
      {
       "name": "menu_semi_substitutes_from_semi_rules",
+      "ran_at": "<now>"
+     },
+     {
+      "name": "orders_qris_fee_free_limit",
       "ran_at": "<now>"
      },
      {

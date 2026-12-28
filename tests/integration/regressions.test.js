@@ -126,8 +126,9 @@ describe("regressions", () => {
       "cogs-categories-2026-11", "cogs-category-tabs-2026-11", "cogs-menus-2026-11", "cogs-sheet-2026-11",
       // The old per-bahan-olahan pengganti copied once into each menu's Pilihan.
       "menu_semi_substitutes_from_semi_rules",
-      // The QRIS fee of old notas, saved once (bootstrap/orderTotalsSchema).
-      "orders_qris_fee_v1",
+      // The QRIS fee of old notas, saved once, and given back once up to
+      // Rp100.000 (bootstrap/orderTotalsSchema).
+      "orders_qris_fee_free_limit", "orders_qris_fee_v1",
     ]);
 
     // The oldest menu of that name (a Hot tab copy comes later).
@@ -679,6 +680,44 @@ describe("regressions", () => {
     const reloaded = await request("GET", `/api/order/${order.body.data.id}`, { as: "cashier" });
     assert.equal(reloaded.body.data.items[0].note, "less sugar");
     assert.equal((await request("DELETE", `/api/order/${order.body.data.id}`, { as: "admin" })).status, 200);
+  });
+
+  it("gives the QRIS fee of old notas up to Rp100.000 back once, what was paid staying the same", async () => {
+    const FEE_SEED = "orders_qris_fee_free_limit";
+    const OLD = [
+      // customer, order type, payment, qris_fee, net_total
+      ["FEE-KECIL", "Offline", "QRIS", 322, 45678],
+      ["FEE-PAS", "Offline", "Non Tunai (QRIS)", 700, 99300],
+      ["FEE-BESAR", "Offline", "QRIS", 1050, 148950],
+      ["FEE-TUNAI", "Offline", "Tunai", 0, 50000],
+    ];
+    const names = OLD.map(([name]) => name);
+    await db.query(
+      `INSERT INTO orders (customer_name, order_type, payment_method, qris_fee, net_total, order_status, order_date, subtotal)
+       VALUES ?`,
+      [OLD.map((row) => [...row, "Completed", "2026-09-10 10:00:00", row[3] + row[4]])]
+    );
+    const figures = async () => {
+      const [rows] = await db.query(
+        "SELECT customer_name, qris_fee, net_total FROM orders WHERE customer_name IN (?) ORDER BY id", [names]
+      );
+      return rows.map((row) => [row.customer_name, Number(row.qris_fee), Number(row.net_total)]);
+    };
+    const corrected = [
+      ["FEE-KECIL", 0, 46000], ["FEE-PAS", 0, 100000], ["FEE-BESAR", 1050, 148950], ["FEE-TUNAI", 0, 50000],
+    ];
+    try {
+      await db.query("DELETE FROM seed_runs WHERE name = ?", [FEE_SEED]);
+      await restartServer();
+      assert.deepEqual(await figures(), corrected);
+
+      // Once only: a fee saved later is left as it is.
+      await db.query("UPDATE orders SET qris_fee = 322, net_total = 45678 WHERE customer_name = 'FEE-KECIL'");
+      await restartServer();
+      assert.deepEqual((await figures())[0], ["FEE-KECIL", 322, 45678]);
+    } finally {
+      await db.query("DELETE FROM orders WHERE customer_name IN (?)", [names]);
+    }
   });
 
   it("saves the QRIS fee and uang bersih with the nota, and the platform's cut", async () => {
