@@ -7,6 +7,7 @@ const {
   addPaymentSourceMutation,
   getPaymentSourceGap,
   getPaymentSourceGapReasons,
+  getPaymentSourceGapSpending,
   getPaymentSourceMutations,
   getPaymentSourceSpending,
   getPaymentSources,
@@ -25,6 +26,7 @@ router.get("/", getPaymentSources);
 router.get("/spending", getPaymentSourceSpending);
 router.get("/gap", getPaymentSourceGap);
 router.get("/gap/reasons/:month", getPaymentSourceGapReasons);
+router.get("/gap/spending/:year", getPaymentSourceGapSpending);
 router.post("/gap/match", startPaymentSourceMatch);
 router.put("/:id/gap/:month", requireNumericId(), updatePaymentSourceActuals);
 router.post("/", addPaymentSource);

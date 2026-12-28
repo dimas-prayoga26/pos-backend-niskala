@@ -11,7 +11,7 @@ const { MONTH, RAW_CATEGORY, channelOf, keyOf, nextMonth } = require("./paymentS
 const { loadItems } = require("./paymentSource.items");
 const { report } = require("./paymentSource.match");
 const { moneyOf } = require("./paymentSource.orderIncome");
-const { readMonthRows, readSummaryTables } = require("./paymentSource.sheetTables");
+const { rangeOf, readMonthRows, readSummaryTables } = require("./paymentSource.sheetTables");
 
 // The sheet shows whole rupiah, so figures may be a little off.
 const TOLERANCE = 2;
@@ -107,11 +107,11 @@ const joinPairs = (pairs) => {
   });
 };
 
-// Pairs the rows of the sheet with the barang of the notas, the surest first,
-// and gives what says something else: [{ kind, effect, sheet, pos }].
+// Pairs the rows of the sheet with the barang of the notas, the surest first:
+// [{ sheet, pos }], one of them empty for what the other side does not have.
 // The POS has the discount of a nota in its prices, the sheet as a row of its
 // own, so what is left goes by whole nota before a looser look at single rows.
-const findDifferences = (sheetRows, posItems) => {
+const pairRows = (sheetRows, posItems) => {
   const pairs = [];
   let rows = sheetRows.filter((row) => row.amount);
   let items = posItems.filter((item) => item.amount);
@@ -151,7 +151,12 @@ const findDifferences = (sheetRows, posItems) => {
   single(isSameDay, isSameLine, isAlike);
   for (const sheet of [...groupBy(rows, (row) => `${row.group}|${bucketOf(row)}`).values()]) take(sheet, []);
   for (const pos of [...groupBy(items, (item) => `${notaOf(item)}|${bucketOf(item)}`).values()]) take([], pos);
+  return pairs;
+};
 
+// The pairs that say something else: [{ kind, effect, sheet, pos }].
+const findDifferences = (sheetRows, posItems) => {
+  const pairs = pairRows(sheetRows, posItems);
   // Only what moves a total that is off: rows that merely stand elsewhere (one
   // total of the POS for many rows of the sheet) are no reason.
   const totals = new Map();
@@ -363,10 +368,7 @@ const createGapReasonsService = ({
     const rows = readMonthRows(tab.rows, sources);
     const summaryLink = (range) => sheet.linkTo(id, gid, range);
     const tabLink = (range) => sheet.linkTo(id, tab.gid, range);
-    const rowsLink = (list) => {
-      const lines = list.map((row) => row.line);
-      return tabLink(`A${Math.min(...lines)}:I${Math.max(...lines)}`);
-    };
+    const rowsLink = (list) => tabLink(rangeOf(list));
 
     const channels = ordersByChannel(orders);
     const figures = Object.assign({}, ...sources.map((source) => rowOf(source)?.sheet?.income || {}));
@@ -460,4 +462,5 @@ module.exports = {
   filledUntil,
   findDifferences,
   findSwap,
+  pairRows,
 };

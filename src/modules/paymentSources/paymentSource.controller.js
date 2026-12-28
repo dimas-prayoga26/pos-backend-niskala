@@ -4,6 +4,7 @@ const PaymentGap = require("./paymentSource.gap");
 const PaymentMatch = require("./paymentSource.match");
 const PaymentReasons = require("./paymentSource.reasons");
 const PaymentSource = require("./paymentSource.service");
+const PaymentUsage = require("./paymentSource.usage");
 
 // Balances change with purchases too, so clients refresh them on shopping:changed.
 const notify = (action) => emitRealtimeEvent("shopping:changed", { action });
@@ -42,6 +43,11 @@ const getPaymentSourceGapReasons = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await PaymentReasons.forMonth(req.params.month) });
 });
 
+// Rincian: what the uang keluar of a year (YYYY) went to, with links to the sheet.
+const getPaymentSourceGapSpending = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await PaymentUsage.forYear(req.params.year) });
+});
+
 const addPaymentSource = asyncHandler(async (req, res) => {
   const data = await PaymentSource.save({ name: req.body?.name, isActive: req.body?.isActive !== false });
   notify("payment-source-created");
@@ -74,6 +80,7 @@ module.exports = {
   addPaymentSourceMutation,
   getPaymentSourceGap,
   getPaymentSourceGapReasons,
+  getPaymentSourceGapSpending,
   getPaymentSourceMutations,
   getPaymentSourceSpending,
   getPaymentSources,

@@ -3574,6 +3574,47 @@ describe("regressions", () => {
       const [first] = data.biggest.sheet;
       assert.equal(first.url, link(601, `A${first.line}:I${first.line}`));
       assert.ok(!JSON.stringify([fake.state.requests, data]).includes("Budi"), "names of wages stay here");
+
+      // Rincian: what the uang keluar went to, each barang with its row in the sheet.
+      const spending = (year = "2026", as = "admin") => request("GET", `${GAP}/spending/${year}`, { as });
+      assert.equal((await spending("2026", "cashier")).status, 403);
+      assert.equal((await spending("26")).status, 400);
+      const detail = await spending();
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      const usage = detail.body.data;
+      const june = usage.months.find((row) => row.month === "2026-06");
+      assert.deepEqual([usage.hasSheet, usage.message, june.isReadable, june.url], [true, null, true, link(601, "").replace("&range=", "")]);
+      // A month without a tab in the sheet is no error.
+      assert.deepEqual(usage.months.find((row) => row.month === "2026-05") ?? { url: null }, { month: "2026-05", url: null, isReadable: false });
+      assert.deepEqual(
+        usage.sheet.map((item) => [item.month, item.line, item.name, item.sourceId, item.category, item.amount, item.url]),
+        [
+          ["2026-06", 4, "Espresso Blend 1 Kg", rekening.id, "Bahan Baku", 120000, link(601, "A4:I4")],
+          ["2026-06", 6, "Token Listrik", rekening.id, "Operasional", 30000, link(601, "A6:I6")],
+          ["2026-06", 8, "Gaji", kasir.id, "Operasional", 75000, link(601, "A8:I8")],
+          ["2026-06", 9, "Diskon", kasir.id, "Operasional", -5000, link(601, "A9:I9")],
+        ]
+      );
+      const inJune = usage.pos.filter((item) => item.month === "2026-06");
+      assert.deepEqual(
+        inJune.map((item) => [item.name, item.sourceId, item.amount, item.nota > 0, item.sheet?.lines]),
+        [
+          ["Espresso Sheet", rekening.id, 100000, true, [4, 4]],
+          ["Listrik Sheet", kasir.id, 30000, true, [6, 6]],
+          ["Gaji", kasir.id, 70000, true, [8, 9]],
+        ]
+      );
+      assert.equal(inJune[2].sheet.url, link(601, "A8:I9"));
+      assert.equal(inJune.reduce((total, item) => total + item.amount, 0), monthOf(summary, rekening).spendingTotal + monthOf(summary, kasir).spendingTotal);
+      assert.ok(!JSON.stringify(usage).includes("Budi"), "names of wages stay here");
+      // A sheet that can't be read is said; the POS is still there.
+      const { tabs } = fake.state;
+      fake.state.tabs = { 600: tabs[600], 601: { name: "JUNI", csv: "" } };
+      const changed = (await spending()).body.data;
+      assert.deepEqual([changed.sheet.length, changed.months.find((row) => row.month === "2026-06").isReadable, changed.pos.length], [0, false, usage.pos.length]);
+      fake.state.tabs = tabs;
+      assert.equal(fake.state.requests.length, 1, "Claude is not asked");
+
       const [[stateAfter]] = await db.query("SELECT (SELECT SUM(balance) FROM meta_data_payment_source) AS saldo, (SELECT COUNT(*) FROM payment_source_actuals) AS typed, (SELECT SUM(total) FROM history_stock_raw_purchases) AS nota");
       assert.deepEqual(stateAfter, stateBefore);
       assert.equal((await why("2026-13")).status, 400);
